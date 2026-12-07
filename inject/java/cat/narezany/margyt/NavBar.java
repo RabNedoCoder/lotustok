@@ -152,9 +152,9 @@ final class NavBar {
         if (prefs != null) prefs.edit().putBoolean(KEY_NAMES, on).apply();
     }
 
-    /** How the bar looks: connected, floating, or a translucent glass lens. */
+    /** How the bar looks: connected, floating, a translucent glass lens, or Frutiger Aero glass. */
     static final String KEY_STYLE = "nav_style";
-    static final int CAPSULE = 0, FLOATING = 1, GLASS = 2;
+    static final int CAPSULE = 0, FLOATING = 1, GLASS = 2, AERO = 3;
     private static volatile int chosen = -1;
 
     static int style() {
@@ -163,14 +163,14 @@ final class NavBar {
         SharedPreferences prefs = prefs();
         if (prefs == null) return CAPSULE;
         int value = prefs.getInt(KEY_STYLE, CAPSULE);
-        if (value != FLOATING && value != GLASS) value = CAPSULE;
+        if (value != FLOATING && value != GLASS && value != AERO) value = CAPSULE;
         if (value == GLASS && android.os.Build.VERSION.SDK_INT < 31) value = FLOATING;
         chosen = value;
         return value;
     }
 
     static void setStyle(int style) {
-        if (style != FLOATING && style != GLASS) style = CAPSULE;
+        if (style != FLOATING && style != GLASS && style != AERO) style = CAPSULE;
         if (style == GLASS && android.os.Build.VERSION.SDK_INT < 31) style = FLOATING;
         chosen = style;
         SharedPreferences prefs = prefs();
@@ -711,7 +711,7 @@ final class NavBar {
                 unclear();
                 return;
             }
-            if (mode == GLASS) mergeContent(bar);
+            if (mode == GLASS || mode == AERO) mergeContent(bar);
             else restoreSpacers();
             android.view.ViewParent parent = bar.getParent();
             if (!(parent instanceof ViewGroup)) return;
@@ -971,7 +971,7 @@ final class NavBar {
                 bottom = tall;
             }
             // the floating toolbar is 64dp tall where the bar has the room, and keeps 12dp from the sides
-            if (mode == GLASS) {
+            if (mode == GLASS || mode == AERO) {
                 arrangeGlass(top, bottom);
                 return;
             }
@@ -1099,7 +1099,7 @@ final class NavBar {
             if (tabs.length == 0 || body.isEmpty() || away >= 1f) return;
             int veil = away > 0f ? canvas.saveLayerAlpha(reach.left, reach.top, reach.right, reach.bottom,
                     Math.round(255f * (1f - away))) : -1;
-            if (mode == GLASS) {
+            if (mode == GLASS || mode == AERO) {
                 drawIos(canvas);
                 if (veil >= 0) canvas.restoreToCount(veil);
                 return;
@@ -1113,7 +1113,13 @@ final class NavBar {
             // what the buttons lie in: the capsule bar has nothing, the floating one a capsule of its own
             if (mode != CAPSULE) {
                 fill.setColor(idle);
-                canvas.drawRoundRect(body, body.height() / 2f, body.height() / 2f, fill);
+                float r = body.height() / 2f;
+                canvas.drawRoundRect(body, r, r, fill);
+                if (FrutigerAero.isEnabled()) {
+                    blob.rewind();
+                    blob.addRoundRect(body, r, r, Path.Direction.CW);
+                    FrutigerAero.drawGlassOverlay(canvas, blob, body, accent, FrutigerAero.isDark(idle), 0.9f);
+                }
             }
             for (int at = 0; at < tabs.length; at++) {
                 Tab tab = tabs[at];
@@ -1239,13 +1245,25 @@ final class NavBar {
                     Diary.detail("iOS nav glass: " + error);
                 } finally { canvas.restoreToCount(save); }
             }
+            boolean aero = mode == AERO || FrutigerAero.isEnabled();
             if (!drawn) {
-                fill.setColor((ground & 0xFFFFFF) | 0xB0000000);
-                canvas.drawRoundRect(body, radius, radius, fill);
+                if (aero) {
+                    blob.rewind();
+                    blob.addRoundRect(body, radius, radius, Path.Direction.CW);
+                    FrutigerAero.drawGlassPanel(canvas, blob, body, ground, accent, FrutigerAero.isDark(ground), 1f);
+                } else {
+                    fill.setColor((ground & 0xFFFFFF) | 0xB0000000);
+                    canvas.drawRoundRect(body, radius, radius, fill);
+                }
+            } else if (aero) {
+                blob.rewind();
+                blob.addRoundRect(body, radius, radius, Path.Direction.CW);
+                FrutigerAero.drawGlassOverlay(canvas, blob, body, accent, FrutigerAero.isDark(ground), 0.95f);
             }
             if (!Float.isNaN(dropX)) {
                 float half = (body.width() - 8f * unit) / tabs.length / 2f - 2f * unit;
                 box.set(dropX - half, body.top + 4f * unit, dropX + half, body.bottom - 4f * unit);
+                float dropR = box.height() / 2f;
                 if (dropGlass == null && LiveGlass.available() && !glassFailed) dropGlass = new LiveGlass();
                 boolean lens = false;
                 if (dropGlass != null) {
@@ -1253,8 +1271,8 @@ final class NavBar {
                     try {
                         canvas.translate(box.left, box.top);
                         lens = dropGlass.draw(canvas, host, box.left, box.top, box.width(), box.height(),
-                                box.height() / 2f, box.height() / 2f,
-                                (accent & 0xFFFFFF) | 0x22000000, true);
+                                dropR, dropR,
+                                (accent & 0xFFFFFF) | (aero ? 0x3A000000 : 0x22000000), true);
                     } catch (Throwable error) {
                         glassFailed = true;
                         dropGlass = null;
@@ -1262,8 +1280,18 @@ final class NavBar {
                     } finally { canvas.restoreToCount(save); }
                 }
                 if (!lens) {
-                    fill.setColor((accent & 0xFFFFFF) | 0x26000000);
-                    canvas.drawRoundRect(box, box.height() / 2f, box.height() / 2f, fill);
+                    if (aero) {
+                        blob.rewind();
+                        blob.addRoundRect(box, dropR, dropR, Path.Direction.CW);
+                        FrutigerAero.drawGlassPanel(canvas, blob, box, accent, accent, false, 0.72f);
+                    } else {
+                        fill.setColor((accent & 0xFFFFFF) | 0x26000000);
+                        canvas.drawRoundRect(box, dropR, dropR, fill);
+                    }
+                } else if (aero) {
+                    blob.rewind();
+                    blob.addRoundRect(box, dropR, dropR, Path.Direction.CW);
+                    FrutigerAero.drawGlassOverlay(canvas, blob, box, accent, false, 0.9f);
                 }
             }
             float icon = 23f * unit, label = sp(10.5f);

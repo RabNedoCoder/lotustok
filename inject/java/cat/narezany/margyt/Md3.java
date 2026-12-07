@@ -297,8 +297,22 @@ final class Md3 {
                     // Material 3: while pressed, a round icon button becomes squarer
                     float corner = radius * 0.4f;
                     canvas.drawRoundRect(x - radius, y - radius, x + radius, y + radius, corner, corner, paint);
+                    if (FrutigerAero.isEnabled()) {
+                        box.set(x - radius, y - radius, x + radius, y + radius);
+                        edge.rewind();
+                        edge.addRoundRect(box, corner, corner, android.graphics.Path.Direction.CW);
+                        FrutigerAero.drawGlassOverlay(canvas, edge, box, Accent.colour(),
+                                FrutigerAero.isDark(paint.getColor()), 0.85f);
+                    }
                 } else {
                     canvas.drawCircle(x, y, radius, paint);
+                    if (FrutigerAero.isEnabled()) {
+                        box.set(x - radius, y - radius, x + radius, y + radius);
+                        edge.rewind();
+                        edge.addOval(box, android.graphics.Path.Direction.CW);
+                        FrutigerAero.drawGlassOverlay(canvas, edge, box, Accent.colour(),
+                                FrutigerAero.isDark(paint.getColor()), 0.85f);
+                    }
                 }
             } else if (kind == CARD && (foot >= 0f && foot != radius || morph > 0f || button > 0f)) {
                 // Material 3: what is on is a circle; the corners run from the group's to full, with a smooth step
@@ -312,6 +326,10 @@ final class Md3 {
                 edge.rewind();
                 edge.addRoundRect(box, corners, android.graphics.Path.Direction.CW);
                 canvas.drawPath(edge, paint);
+                if (FrutigerAero.isEnabled()) {
+                    FrutigerAero.drawGlassOverlay(canvas, edge, box, Accent.colour(),
+                            FrutigerAero.isDark(paint.getColor()), 0.85f);
+                }
                 if (button > 0f && pressed) {
                     // Material 3's pressed state: a layer of the content's colour, over the section and cut to its shape
                     buttonPaint.setColor(0x24FFFFFF);
@@ -320,6 +338,12 @@ final class Md3 {
             } else {
                 float round = kind == PILL ? box.height() / 2f : radius;
                 canvas.drawRoundRect(box, round, round, paint);
+                if (FrutigerAero.isEnabled()) {
+                    edge.rewind();
+                    edge.addRoundRect(box, round, round, android.graphics.Path.Direction.CW);
+                    FrutigerAero.drawGlassOverlay(canvas, edge, box, Accent.colour(),
+                            FrutigerAero.isDark(paint.getColor()), 0.85f);
+                }
             }
             if (kind == CARD && button > 0f && squares) drawButton(canvas);
         }

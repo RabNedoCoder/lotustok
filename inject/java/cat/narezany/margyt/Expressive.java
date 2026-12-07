@@ -162,6 +162,7 @@ final class Expressive {
         private final Path path = new Path();
         private final RectF box = new RectF();
         private final float[] radii = new float[8];
+        private final int colour;
         private final boolean mask;
         private final boolean animate;
         private float top, bottom, pressedRadius;
@@ -170,6 +171,7 @@ final class Expressive {
         private ValueAnimator motion;
 
         Tile(int colour, float top, float bottom, float pressedRadius, boolean mask, boolean animate) {
+            this.colour = colour;
             this.top = top;
             this.bottom = bottom;
             this.pressedRadius = pressedRadius;
@@ -237,6 +239,9 @@ final class Expressive {
             path.reset();
             path.addRoundRect(box, radii, Path.Direction.CW);
             canvas.drawPath(path, paint);
+            if (!mask && FrutigerAero.isEnabled()) {
+                FrutigerAero.drawTileGlassOverlay(canvas, path, box, colour);
+            }
         }
 
         @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }

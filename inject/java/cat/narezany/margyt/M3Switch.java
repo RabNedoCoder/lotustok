@@ -207,15 +207,26 @@ public final class M3Switch extends View {
         int accent = Accent.colour();
         int ink = (Color.red(accent) * 299 + Color.green(accent) * 587 + Color.blue(accent) * 114) / 1000 > 150 ? 0xFF111111 : 0xFFFFFFFF;
         float eased = position * position * (3f - 2f * position);
+        boolean aero = FrutigerAero.isEnabled();
+        if (aero && eased < 0.99f) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(withAlpha(FrutigerAero.aeroTint(accent), Math.round(28 * (1f - eased))));
+            canvas.drawCircle(cx, cy, r - dp(1f), paint);
+        }
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(dp(2f));
-        paint.setColor(withAlpha(outlineOff, Math.round(190 * (1f - eased))));
+        paint.setStrokeWidth(dp(aero ? 1.8f : 2f));
+        paint.setColor(withAlpha(aero ? FrutigerAero.blend(outlineOff, FrutigerAero.AQUA_GLOW, 0.35f) : outlineOff,
+                Math.round((aero ? 210 : 190) * (1f - eased))));
         canvas.drawCircle(cx, cy, r - dp(1f), paint);
         if (position > 0f) {
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(withAlpha(accent, Math.round(255 * eased)));
-            cookie(cx, cy, r * (0.82f + 0.18f * eased), eased, 45f * eased);
-            canvas.drawPath(blob, paint);
+            if (aero) {
+                FrutigerAero.drawGlassOrb(canvas, cx, cy, r * (0.85f + 0.15f * eased), accent, eased);
+            } else {
+                paint.setColor(withAlpha(accent, Math.round(255 * eased)));
+                cookie(cx, cy, r * (0.82f + 0.18f * eased), eased, 45f * eased);
+                canvas.drawPath(blob, paint);
+            }
             tick.reset();
             tick.moveTo(cx - dp(5.2f), cy + dp(0.6f));
             tick.lineTo(cx - dp(1.7f), cy + dp(4f));

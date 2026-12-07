@@ -232,9 +232,18 @@ public class SettingsActivity extends Activity {
         sectionTargets.clear();settingTargets.clear();
         disclosureBodies.clear();disclosureArrows.clear();renderDisclosureKey=null;
         column.removeAllViews();
+        if (root != null) {
+            if (FrutigerAero.isEnabled()) {
+                root.setBackgroundDrawable(FrutigerAero.backdropDrawable(skin.page, Accent.colour(), skin.dark()));
+            } else {
+                root.setBackgroundColor(skin.page);
+            }
+        }
         if (header != null) {
             header.removeAllViews();
-            header.setBackgroundColor(skin.page);
+            header.setBackgroundColor(FrutigerAero.isEnabled()
+                    ? FrutigerAero.withAlpha(skin.page, 210)
+                    : skin.page);
             header.addView(backArrow());
             header.setElevation(0f);
         }
@@ -327,6 +336,22 @@ public class SettingsActivity extends Activity {
         loading.addView(line());
         loading.addView(toggleRow("tune", Text.MD3_ICONS, Md3.isOn(Md3.KEY_ICONS), on -> Md3.set(Md3.KEY_ICONS, on)));
         loading.addView(preview("rail_icons", DesignPreview.RAIL));
+        if (!Version.LITE) {
+            loading.addView(line());
+            loading.addView(toggleRow("flare", Local.of("Стиль Frutiger Aero"), FrutigerAero.isEnabled(), on -> {
+                FrutigerAero.setEnabled(on);
+                markChanged();
+                rebuildAfterSwitchAnimation();
+            }));
+            loading.addView(quiet(Local.of("Глянцевое стекло, блики, аква-переключатели и фон в духе Frutiger Aero")));
+            loading.addView(line());
+            loading.addView(actionRow("palette", Local.of("Пресет Frutiger Aero"),
+                    Local.of("Включить стиль, небесно-аква акцент и стеклянную панель"), () -> {
+                        FrutigerAero.applyPreset();
+                        markChanged();
+                        rebuild();
+                    }));
+        }
         column.addView(wrap(loading));
 
         column.addView(section(Text.THEME));
@@ -2314,18 +2339,21 @@ public class SettingsActivity extends Activity {
     private void showNavSettings() {
         Panel panel = Panel.with(this, skin, Local.of("Нижняя панель"));
         String[] looks = android.os.Build.VERSION.SDK_INT >= 31
-                ? new String[] {Local.of("Капсула"), Local.of("Плавающая с кнопкой «Создать»"), Local.of("iOS Liquid Glass")}
-                : new String[] {Local.of("Капсула"), Local.of("Плавающая с кнопкой «Создать»")};
+                ? new String[] {Local.of("Капсула"), Local.of("Плавающая с кнопкой «Создать»"), Local.of("iOS Liquid Glass"), Local.of("Frutiger Aero")}
+                : new String[] {Local.of("Капсула"), Local.of("Плавающая с кнопкой «Создать»"), Local.of("Frutiger Aero")};
+        int[] styleIds = android.os.Build.VERSION.SDK_INT >= 31
+                ? new int[] {NavBar.CAPSULE, NavBar.FLOATING, NavBar.GLASS, NavBar.AERO}
+                : new int[] {NavBar.CAPSULE, NavBar.FLOATING, NavBar.AERO};
         for (int i = 0; i < looks.length; i++) {
-            final int which = i;
-            panel.view(pickRow(looks[i], NavBar.style() == i, null, () -> {
+            final int which = styleIds[i];
+            panel.view(pickRow(looks[i], NavBar.style() == which, null, () -> {
                 NavBar.setStyle(which);
                 panel.close();
                 showNavSettings();
             }));
         }
         panel.view(toggleRow("label", Local.of("Название открытой вкладки"), NavBar.namesShown(), NavBar::setNamesShown));
-        panel.text(Local.of("В капсуле название видно у открытой вкладки. В плавающей панели видны только иконки. В iOS Liquid Glass подписи видны всегда."));
+        panel.text(Local.of("В капсуле название видно у открытой вкладки. В плавающей панели видны только иконки. В iOS Liquid Glass и Frutiger Aero подписи видны всегда."));
         panel.quiet(Local.of("Закрыть"), null).show();
     }
 
@@ -3883,6 +3911,7 @@ public class SettingsActivity extends Activity {
         found+=searchControl(results,Text.APPEARANCE,Text.MD3_ICONS,Md3.isOn(Md3.KEY_ICONS));
         found+=searchControl(results,Text.APPEARANCE,Text.MD3_PROFILE,Md3.isOn(Md3.KEY_PROFILE));
         found+=searchControl(results,Text.APPEARANCE,Text.MD3_INBOX,Md3.isOn(Md3.KEY_INBOX));
+        if (!Version.LITE) found+=searchControl(results,Text.APPEARANCE,Local.of("Стиль Frutiger Aero"),FrutigerAero.isEnabled());
         found+=searchHit(results,Text.APPEARANCE,Text.AVATAR_SHAPE,()->{});
         found+=searchHit(results,Text.FPS,Text.FPS,()->{});
         found+=searchHit(results,Text.TAGS,Text.TAGS+" "+Text.TAGS_ADD,()->{});

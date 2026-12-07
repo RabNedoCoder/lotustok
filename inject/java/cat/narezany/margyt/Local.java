@@ -1094,5 +1094,23 @@ final class Local {
         add("секунд",
                 "секунд",
                 "seconds");
+        add("Стиль Frutiger Aero",
+                "Стиль Frutiger Aero",
+                "Frutiger Aero style");
+        add("Глянцевое стекло, блики, аква-переключатели и фон в духе Frutiger Aero",
+                "Глянцеве скло, відблиски, аква-перемикачі та фон у стилі Frutiger Aero",
+                "Glossy glass, specular highlights, aqua switches and a Frutiger Aero backdrop");
+        add("Пресет Frutiger Aero",
+                "Пресет Frutiger Aero",
+                "Frutiger Aero preset");
+        add("Включить стиль, небесно-аква акцент и стеклянную панель",
+                "Увімкнути стиль, небесно-аква акцент і скляну панель",
+                "Enable the style, sky-aqua accent and glossy glass navigation bar");
+        add("Frutiger Aero",
+                "Frutiger Aero",
+                "Frutiger Aero");
+        add("В капсуле название видно у открытой вкладки. В плавающей панели видны только иконки. В iOS Liquid Glass и Frutiger Aero подписи видны всегда.",
+                "У капсулі назву видно у відкритої вкладки. У плаваючій панелі видно лише іконки. В iOS Liquid Glass та Frutiger Aero підписи видно завжди.",
+                "The capsule shows the open tab's label. The floating bar shows icons only. iOS Liquid Glass and Frutiger Aero always show labels.");
     }
 }
