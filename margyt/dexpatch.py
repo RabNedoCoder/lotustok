@@ -60,6 +60,8 @@ REPOST_CLASS="Lcom/ss/android/ugc/aweme/upvote/detail/videorepost/VideoRepostAss
 AVATAR_CLASS="Lcom/ss/android/ugc/aweme/feed/assem/avatar/FeedAvatarDefaultAssem;"
 PROFILE_CONTAINER="Lcom/ss/android/ugc/profile/platform/base/component/BaseContainerComponent;"
 MESSAGE_CLASSES=("Lcom/ss/android/ugc/aweme/im/sdk/chat/messagelist/skeleton/cell/IMSkeletonLayoutReusedUISlotAssem;","Lcom/ss/android/ugc/aweme/im/sdk/chat/messagelist/skeleton/cell/SkeletonLayoutReusedUISlotAssem;")
+TUX_SHEET_CLASS="Lcom/bytedance/tux/sheet/sheet/TuxSheet;"
+IM_BUBBLE_UTILS_CLASS="Lcom/ss/android/ugc/aweme/im/ui/gradient/IMMessageBubbleUtils;"
 PUSH_GUIDE="Lcom/ss/android/ugc/aweme/unifiedauth/push/UniAuthGuidePopupServiceImpl;"
 FRIENDS_RESPONSE="Lcom/ss/android/ugc/aweme/relation/model/FriendsListResponse;"
 COMMENT_IMAGE = "Lcom/ss/android/ugc/aweme/comment/model/CommentImageStruct;"
@@ -1074,6 +1076,17 @@ def rewrite_anchored(root: str) -> Dict[str, int]:
                     return body
                 message_pattern=(r"(?ms)^\.method public Bq\(LX/0Qfl;\)V.*?^\.end method" if MESSAGE_CLASSES[0] in declaration else r"(?ms)^\.method public final s4\(Ljava/lang/Object;\)V.*?^\.end method")
                 text=re.sub(message_pattern,message_bind,text)
+            if TUX_SHEET_CLASS in declaration:
+                add_exit(r"(?ms)^\.method public final onActivityCreated\(Landroid/os/Bundle;\)V.*?^\.end method","    invoke-static/range {p0 .. p0}, Lcat/narezany/margyt/TikTokSettingsM3;->onTuxSheet(Ljava/lang/Object;)V\n","native tux sheet")
+            if IM_BUBBLE_UTILS_CLASS in declaration:
+                if "ChatM3;->onBubbleView" not in text:
+                    text, hits = re.subn(
+                        r"(?m)^([ \t]*invoke-virtual \{([vp]\d+), [vp]\d+\}, Landroid/view/View;->setBackground\(Landroid/graphics/drawable/Drawable;\)V)",
+                        r"\1\n    invoke-static/range {\2 .. \2}, Lcat/narezany/margyt/ChatM3;->onBubbleView(Landroid/view/View;)V",
+                        text,
+                    )
+                    if hits:
+                        counts["native im bubble"] = counts.get("native im bubble", 0) + hits
             if PUSH_GUIDE in declaration:
                 def push_guide(match):
                     body=match.group(0)
@@ -1670,7 +1683,7 @@ def carries_an_anchor(dex: bytes) -> bool:
             or b"Lcom/ss/android/ugc/aweme/feed/assem/videoauthorinfo/VideoAuthorInfoRelationAssem;" in dex
             or any(owner.encode() in dex for owner in RAIL_CLASSES)
             or PLAYER_CONTROLLER.encode() in dex
-            or any(owner.encode() in dex for owner in (REPOST_CLASS,AVATAR_CLASS,PROFILE_CONTAINER,PUSH_GUIDE)+MESSAGE_CLASSES)
+            or any(owner.encode() in dex for owner in (REPOST_CLASS,AVATAR_CLASS,PROFILE_CONTAINER,PUSH_GUIDE,TUX_SHEET_CLASS,IM_BUBBLE_UTILS_CLASS)+MESSAGE_CLASSES)
             or SPEED_TOUCH_CLASS.encode() in dex or SPEED_EDGE_CLASS.encode() in dex)
 
 
@@ -2180,7 +2193,7 @@ def rewrite_targets() -> List[str]:
     out.append(COMMENTS+"->bindCell(Ljava/lang/Object;)V")
     out.append(RAIL+"->bindNative(Ljava/lang/Object;)V")
     out.append("Lcat/narezany/margyt/PlayerTools;->resumed(Ljava/lang/Object;Ljava/lang/String;)V")
-    out.extend(["Lcat/narezany/margyt/Repost;->bind(Ljava/lang/Object;)V","Lcat/narezany/margyt/Repost;->anchor(Ljava/lang/Object;)V","Lcat/narezany/margyt/ProfileLayout;->bind(Ljava/lang/Object;Landroid/view/View;)V","Lcat/narezany/margyt/MessageTimes;->before(Ljava/lang/Object;)V","Lcat/narezany/margyt/MessageTimes;->bind(Ljava/lang/Object;Ljava/lang/Object;)V","Lcat/narezany/margyt/ModNotifications;->noPrompts()Z"])
+    out.extend(["Lcat/narezany/margyt/Repost;->bind(Ljava/lang/Object;)V","Lcat/narezany/margyt/Repost;->anchor(Ljava/lang/Object;)V","Lcat/narezany/margyt/ProfileLayout;->bind(Ljava/lang/Object;Landroid/view/View;)V","Lcat/narezany/margyt/MessageTimes;->before(Ljava/lang/Object;)V","Lcat/narezany/margyt/MessageTimes;->bind(Ljava/lang/Object;Ljava/lang/Object;)V","Lcat/narezany/margyt/ModNotifications;->noPrompts()Z","Lcat/narezany/margyt/TikTokSettingsM3;->onTuxSheet(Ljava/lang/Object;)V","Lcat/narezany/margyt/ChatM3;->onBubbleView(Landroid/view/View;)V"])
     out.extend("%s->%s(Ljava/lang/String;)%s" % (FLAGS, method, boxed)
                for method, boxed, _unbox, _wide in FLAG_ANSWERS.values())
     out.append(HDR_QUESTION)

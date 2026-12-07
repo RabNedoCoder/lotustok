@@ -40,16 +40,17 @@ import android.widget.TextView;
  *
  * Colours are Material 3's roles, as `ProfileM3` has them for the page the chat is on.
  */
-final class ChatM3 {
+public final class ChatM3 {
 
     private ChatM3() {}
 
     static final String KEY = "chat_m3";
     private static final int BAR = 0x7e0c0340, SKIN = 0x7e0c0341, CARD = 0x7e0c0342, DONE = 0x7e0c0343,
-            HOLD = 0x7e0c0344, WATCH = 0x7e0c0345;
+            HOLD = 0x7e0c0344, WATCH = 0x7e0c0345, AERO_BG = 0x7e0c0346;
 
     static boolean isEnabled() {
         if (Version.LITE) return false;
+        if (FrutigerAero.isEnabled()) return true;
         SharedPreferences prefs = prefs();
         return prefs != null && prefs.getBoolean(KEY, false);
     }
@@ -87,7 +88,7 @@ final class ChatM3 {
                     if (now - last < 200L) return true;
                     last = now;
                     try {
-                        if (!isEnabled()) return true;
+                        if (!isEnabled() && !Themes.isEnabled() && !TikTokSettingsM3.isEnabled()) return true;
                         if (chatId < 0) {
                             chatId = decor.getResources().getIdentifier("dy_", "id", decor.getContext().getPackageName());
                         }
@@ -115,6 +116,19 @@ final class ChatM3 {
     private static View find(View scope, String name) {
         int want = id(scope, name);
         return want == 0 ? null : scope.findViewById(want);
+    }
+
+    private static View findRecycler(View view, int depth) {
+        if (view == null || depth > 8) return null;
+        if (view.getClass().getName().endsWith("RecyclerView") && view.getHeight() > 200) return view;
+        if (view instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) view;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View hit = findRecycler(g.getChildAt(i), depth + 1);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
     }
 
     private static int dp(float unit, float value) {
@@ -186,7 +200,10 @@ final class ChatM3 {
      * Every picture in the tree is painted in one colour, and a glyph set as a compound drawable
      * of a text view as well: the camera's glyph is not always where its button keeps its children.
      */
-    private static GradientDrawable fill(int colour, float[] radii) {
+    private static Drawable fill(int colour, float[] radii) {
+        if (FrutigerAero.isEnabled()) {
+            return FrutigerAero.glassDrawable(colour, radii);
+        }
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(colour);
         shape.setCornerRadii(radii);
@@ -267,11 +284,20 @@ final class ChatM3 {
             }
         }
 
+        private final Path clip = new Path();
+
         @Override
         public void draw(Canvas canvas) {
             float right = edge < 0f ? getBounds().right : Math.min(edge, getBounds().right);
             box.set(getBounds().left, getBounds().top, right, getBounds().bottom);
-            canvas.drawRoundRect(box, radius, radius, paint);
+            if (FrutigerAero.isEnabled()) {
+                clip.rewind();
+                clip.addRoundRect(box, radius, radius, Path.Direction.CW);
+                int col = paint.getColor();
+                FrutigerAero.drawGlassPanel(canvas, clip, box, col, Accent.colour(), FrutigerAero.isDark(col), 0.92f);
+            } else {
+                canvas.drawRoundRect(box, radius, radius, paint);
+            }
         }
 
         @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
@@ -325,6 +351,12 @@ final class ChatM3 {
         public void draw(Canvas canvas) {
             int w = getBounds().width(), h = getBounds().height();
             if (w <= 0 || h <= 0) return;
+            if (FrutigerAero.isEnabled()) {
+                float rad = Math.min(w, h) * (0.42f + 0.03f * turn);
+                FrutigerAero.drawGlassOrb(canvas, getBounds().exactCenterX(), getBounds().exactCenterY(),
+                        rad, paint.getColor(), 1f);
+                return;
+            }
             path.rewind();
             // four petals, 13 per cent deep, turned an eighth of the way, into a circle
             float depth = 0.13f * (1f - turn);
@@ -352,11 +384,25 @@ final class ChatM3 {
     static void apply(View chat) {
         float unit = chat.getResources().getDisplayMetrics().density;
         ProfileM3.Roles r = ProfileM3.roles(chat);
-        try { header(chat, r, unit); } catch (Throwable error) { Diary.detail("chat m3: header: " + error); }
-        try { hero(chat, r, unit); } catch (Throwable error) { Diary.detail("chat m3: hero: " + error); }
-        try { hint(chat, r, unit); } catch (Throwable error) { Diary.detail("chat m3: hint: " + error); }
-        try { chips(chat, r, unit); } catch (Throwable error) { Diary.detail("chat m3: chips: " + error); }
-        try { input(chat, r, unit); } catch (Throwable error) { Diary.detail("chat m3: input: " + error); }
+        if (FrutigerAero.isEnabled() && FrutigerAero.backdropStyle() != FrutigerAero.BACKDROP_NONE) {
+            View list = findRecycler(chat, 0);
+            if (list != null) {
+                int key = r.ground ^ (Accent.colour() * 31) ^ (FrutigerAero.backdropStyle() * 131);
+                if (!Integer.valueOf(key).equals(list.getTag(AERO_BG))) {
+                    list.setTag(AERO_BG, Integer.valueOf(key));
+                    list.setBackground(FrutigerAero.backdropDrawable(r.ground, Accent.colour(), FrutigerAero.isDark(r.ground), false));
+                }
+            }
+        }
+        if (isEnabled()) {
+            try { header(chat, r, unit); } catch (Throwable error) { Diary.detail("chat m3: header: " + error); }
+            try { hero(chat, r, unit); } catch (Throwable error) { Diary.detail("chat m3: hero: " + error); }
+            try { hint(chat, r, unit); } catch (Throwable error) { Diary.detail("chat m3: hint: " + error); }
+            try { chips(chat, r, unit); } catch (Throwable error) { Diary.detail("chat m3: chips: " + error); }
+            try { input(chat, r, unit); } catch (Throwable error) { Diary.detail("chat m3: input: " + error); }
+        }
+        try { messages(chat, r, unit); } catch (Throwable error) { Diary.detail("chat m3: messages: " + error); }
+        try { recolorSendButton(chat, r, unit); } catch (Throwable error) { Diary.detail("chat m3: send: " + error); }
     }
 
     // ------------------------------------------------------------------ the bar at the top
@@ -912,6 +958,266 @@ final class ChatM3 {
         if (view instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) view;
             for (int i = 0; i < g.getChildCount(); i++) tintAll(g.getChildAt(i), colour, unit);
+        }
+    }
+
+    // ------------------------------------------------------------------ message bubbles & grouping
+
+    private static final int BUBBLE_TAG = 0x7e0c0347;
+    private static final int SEND_TAG = 0x7e0c0348;
+    private static final int BUBBLE_BG_TAG = 0x7e0c0349;
+
+    // Exact message bubble Views captured directly from IMMessageBubbleUtils.setBackground bytecode hook
+    private static final java.util.WeakHashMap<View, Boolean> BUBBLES = new java.util.WeakHashMap<>();
+
+    /** Called directly from bytecode-hooked IMMessageBubbleUtils right after setBackground(). */
+    public static void onBubbleView(final View bubble) {
+        if (bubble == null) return;
+        try {
+            if (!isEnabled() && !Themes.isEnabled() && !TikTokSettingsM3.isEnabled()) return;
+            synchronized (BUBBLES) {
+                BUBBLES.put(bubble, Boolean.TRUE);
+            }
+            if (bubble.getWidth() > 0 && bubble.isAttachedToWindow()) {
+                styleAllCapturedBubbles(bubble);
+            } else {
+                bubble.post(() -> {
+                    try {
+                        if (bubble.isAttachedToWindow()) styleAllCapturedBubbles(bubble);
+                    } catch (Throwable ignored) {
+                    }
+                });
+            }
+        } catch (Throwable error) {
+            Diary.detail("chat m3: onBubbleView: " + error);
+        }
+    }
+
+    static void styleFromMessageTimes() {
+        try {
+            if (!isEnabled() && !Themes.isEnabled() && !TikTokSettingsM3.isEnabled()) return;
+            styleAllCapturedBubbles(null);
+        } catch (Throwable error) {
+            Diary.detail("chat m3: bubbles: " + error);
+        }
+    }
+
+    private static void messages(View chat, ProfileM3.Roles r, float unit) {
+        styleAllCapturedBubbles(chat);
+    }
+
+    private static void styleAllCapturedBubbles(View sampleHint) {
+        java.util.List<View> list = new java.util.ArrayList<>();
+        synchronized (BUBBLES) {
+            for (View v : BUBBLES.keySet()) {
+                if (v != null && v.isAttachedToWindow() && v.getVisibility() == View.VISIBLE
+                        && v.getWidth() > 0 && v.getHeight() > 0) {
+                    list.add(v);
+                }
+            }
+        }
+        int count = list.size();
+        if (count == 0) return;
+
+        View ref = sampleHint != null ? sampleHint : list.get(0);
+        float unit = ref.getResources().getDisplayMetrics().density;
+        int screenW = ref.getResources().getDisplayMetrics().widthPixels;
+        ProfileM3.Roles r = ProfileM3.rolesFor(Themes.isDark() ? 0xFF000000 : 0xFFFFFFFF);
+
+        // Compute screen Y & outgoing/incoming side for every captured bubble
+        Integer[] order = new Integer[count];
+        final int[] tops = new int[count];
+        final int[] bottoms = new int[count];
+        final boolean[] incoming = new boolean[count];
+        int[] loc = new int[2];
+        for (int i = 0; i < count; i++) {
+            order[i] = i;
+            View v = list.get(i);
+            v.getLocationOnScreen(loc);
+            tops[i] = loc[1];
+            bottoms[i] = loc[1] + v.getHeight();
+            int centerX = loc[0] + v.getWidth() / 2;
+            incoming[i] = centerX < (screenW / 2);
+        }
+        java.util.Arrays.sort(order, (a, b) -> Integer.compare(tops[a], tops[b]));
+
+        // Max gap accounts for MessageTimes's 20dp timestamp padding below each bubble
+        int maxGap = dp(unit, 64f);
+        int outFill = r.dark ? r.primary : r.primaryContainer;
+        int outInk = r.dark ? r.onPrimary : r.onPrimaryContainer;
+        int inFill = r.high;
+        int inInk = r.ink;
+
+        for (int idx = 0; idx < count; idx++) {
+            int cur = order[idx];
+            View bubble = list.get(cur);
+            boolean isIn = incoming[cur];
+
+            // Only recolor text bubbles (leave pure photo/video/sticker bubbles intact)
+            if (!hasAnyText(bubble, 0)) continue;
+
+            boolean samePrev = false;
+            if (idx > 0) {
+                int prev = order[idx - 1];
+                if (incoming[prev] == isIn && (tops[cur] - bottoms[prev]) <= maxGap) {
+                    samePrev = true;
+                }
+            }
+            boolean sameNext = false;
+            if (idx + 1 < count) {
+                int next = order[idx + 1];
+                if (incoming[next] == isIn && (tops[next] - bottoms[cur]) <= maxGap) {
+                    sameNext = true;
+                }
+            }
+
+            float big = 20f;
+            float small = 5f;
+            float tl, tr, br, bl;
+            if (!isIn) {
+                tl = big;
+                bl = big;
+                tr = samePrev ? small : big;
+                br = sameNext ? small : big;
+            } else {
+                tr = big;
+                br = big;
+                tl = samePrev ? small : big;
+                bl = sameNext ? small : big;
+            }
+
+            int fillCol = isIn ? inFill : outFill;
+            int inkCol = isIn ? inInk : outInk;
+            int key = fillCol ^ (inkCol * 31) ^ (samePrev ? 1 : 0) ^ (sameNext ? 2 : 0)
+                    ^ (isIn ? 4 : 8) ^ (FrutigerAero.isEnabled() ? 16 : 0);
+
+            Object prevBg = bubble.getTag(BUBBLE_BG_TAG);
+            if (!Integer.valueOf(key).equals(bubble.getTag(BUBBLE_TAG)) || bubble.getBackground() != prevBg) {
+                Drawable bg = fill(fillCol, corners(unit, tl, tr, br, bl));
+                bubble.setTag(BUBBLE_TAG, Integer.valueOf(key));
+                bubble.setTag(BUBBLE_BG_TAG, bg);
+                bubble.setBackgroundTintList(null);
+                bubble.setBackground(bg);
+            }
+            tintBubbleTexts(bubble, inkCol, unit, 0);
+        }
+    }
+
+    private static boolean hasAnyText(View v, int depth) {
+        if (v == null || depth > 4 || v.getVisibility() != View.VISIBLE) return false;
+        if (v instanceof TextView) {
+            CharSequence cs = ((TextView) v).getText();
+            return cs != null && cs.toString().trim().length() > 0;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (hasAnyText(g.getChildAt(i), depth + 1)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static void tintBubbleTexts(View v, int ink, float unit, int depth) {
+        if (v == null || depth > 5 || v.getVisibility() != View.VISIBLE) return;
+        if (v instanceof TextView) {
+            TextView tv = (TextView) v;
+            float sp = tv.getTextSize() / unit;
+            int target = sp <= 12.5f ? ((ink & 0x00FFFFFF) | 0xB8000000) : ink;
+            if (tv.getCurrentTextColor() != target) {
+                tv.setTextColor(target);
+            }
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                tintBubbleTexts(g.getChildAt(i), ink, unit, depth + 1);
+            }
+        }
+    }
+
+    /**
+     * Replaces TikTok's hardcoded blue-purple gradient ONLY on the single rightmost Send button
+     * (never on the sticker/emoji button to its left!).
+     */
+    private static void recolorSendButton(View chat, ProfileM3.Roles r, float unit) {
+        View slot = find(chat, "zn");
+        if (!(slot instanceof ViewGroup)) return;
+        ViewGroup zone = (ViewGroup) slot;
+        EditText typed = findEditText(zone, 0);
+        boolean hasText = typed != null && typed.getText() != null && typed.getText().length() > 0;
+        if (!hasText) return;
+
+        int chatW = chat.getWidth();
+        if (chatW <= 0) return;
+        int[] chatLoc = new int[2];
+        chat.getLocationOnScreen(chatLoc);
+        int rightThreshold = chatLoc[0] + Math.round(chatW * 0.78f);
+
+        View[] best = new View[1];
+        int[] bestRight = new int[] {Integer.MIN_VALUE};
+        findRightmostSend(zone, unit, rightThreshold, 0, best, bestRight);
+        View sendBtn = best[0];
+        if (sendBtn == null) return;
+
+        int key = r.primary ^ (r.onPrimary * 31) ^ (FrutigerAero.isEnabled() ? 7 : 0);
+        if (!Integer.valueOf(key).equals(sendBtn.getTag(SEND_TAG))) {
+            sendBtn.setTag(SEND_TAG, Integer.valueOf(key));
+            sendBtn.setBackgroundTintList(null);
+            sendBtn.setBackground(fill(r.primary, corners(unit, 24f, 24f, 24f, 24f)));
+        }
+        tintSendGlyphs(sendBtn, r.onPrimary, 0);
+    }
+
+    private static EditText findEditText(View v, int depth) {
+        if (v == null || depth > 6) return null;
+        if (v instanceof EditText) return (EditText) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                EditText hit = findEditText(g.getChildAt(i), depth + 1);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
+    private static void findRightmostSend(View v, float unit, int rightThreshold, int depth,
+                                          View[] best, int[] bestRight) {
+        if (v == null || depth > 6 || v.getVisibility() != View.VISIBLE) return;
+        int w = v.getWidth(), h = v.getHeight();
+        if (w >= dp(unit, 30f) && w <= dp(unit, 56f) && Math.abs(w - h) <= dp(unit, 8f)) {
+            int[] loc = new int[2];
+            v.getLocationOnScreen(loc);
+            int rightEdge = loc[0] + w;
+            if (loc[0] >= rightThreshold && v.getBackground() != null && !(v.getBackground() instanceof Morph)) {
+                if (rightEdge > bestRight[0]) {
+                    bestRight[0] = rightEdge;
+                    best[0] = v;
+                }
+                return;
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                findRightmostSend(g.getChildAt(i), unit, rightThreshold, depth + 1, best, bestRight);
+            }
+        }
+    }
+
+    private static void tintSendGlyphs(View v, int ink, int depth) {
+        if (v == null || depth > 3) return;
+        if (v instanceof ImageView) {
+            tint(v, ink);
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                tintSendGlyphs(g.getChildAt(i), ink, depth + 1);
+            }
         }
     }
 }

@@ -162,6 +162,7 @@ final class Expressive {
         private final Path path = new Path();
         private final RectF box = new RectF();
         private final float[] radii = new float[8];
+        private final int colour;
         private final boolean mask;
         private final boolean animate;
         private float top, bottom, pressedRadius;
@@ -170,6 +171,7 @@ final class Expressive {
         private ValueAnimator motion;
 
         Tile(int colour, float top, float bottom, float pressedRadius, boolean mask, boolean animate) {
+            this.colour = colour;
             this.top = top;
             this.bottom = bottom;
             this.pressedRadius = pressedRadius;
@@ -237,6 +239,9 @@ final class Expressive {
             path.reset();
             path.addRoundRect(box, radii, Path.Direction.CW);
             canvas.drawPath(path, paint);
+            if (!mask && FrutigerAero.isEnabled()) {
+                FrutigerAero.drawTileGlassOverlay(canvas, path, box, colour);
+            }
         }
 
         @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
@@ -383,9 +388,16 @@ final class Expressive {
         protected void onDraw(Canvas canvas) {
             float cx = getWidth() / 2f, cy = getHeight() / 2f;
             float radius = Math.min(getWidth(), getHeight()) / 2f;
-            shape(path, kind, cx, cy, radius, 1f, state * 360f / LOBES[kind]);
-            paint.setColor(mix(fillOff, fillOn, state));
-            canvas.drawPath(path, paint);
+            if (FrutigerAero.isEnabled()) {
+                FrutigerAero.drawGlassOrb(canvas, cx, cy, radius * 0.92f, mix(fillOff, fillOn, state), 1f);
+            } else if (TikTokSettingsM3.colorfulIcons()) {
+                paint.setColor(mix(fillOff, fillOn, state));
+                canvas.drawCircle(cx, cy, radius, paint);
+            } else {
+                shape(path, kind, cx, cy, radius, 1f, state * 360f / LOBES[kind]);
+                paint.setColor(mix(fillOff, fillOn, state));
+                canvas.drawPath(path, paint);
+            }
             if (glyph != null) {
                 glyph.setBounds(Math.round(cx - glyphSize / 2f), Math.round(cy - glyphSize / 2f),
                         Math.round(cx + glyphSize / 2f), Math.round(cy + glyphSize / 2f));

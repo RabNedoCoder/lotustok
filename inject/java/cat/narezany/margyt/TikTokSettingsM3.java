@@ -1,0 +1,1292 @@
+package cat.narezany.margyt;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.widget.Checkable;
+import android.widget.ImageView;
+import android.widget.TextView;
+
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Material 3 styling for TikTok's own settings screens, sub-pages (such as Display / "Показать"
+ * switches), the Profile side drawer, and video long-press / share bottom sheets.
+ *
+ * Also owns the shared pastel-badge palette and toggle ("Цветные круглые значки") used across
+ * both LotusTok's own settings and TikTok's settings/drawer.
+ */
+public final class TikTokSettingsM3 {
+
+    private TikTokSettingsM3() {}
+
+    static final String KEY_SETTINGS_M3 = "md3_tiktok_settings";
+    static final String KEY_COLORFUL_ICONS = "md3_colorful_icons";
+
+    private static final int WATCH_TAG = 0x4D617310;
+    private static final int ROW_TAG = 0x4D617311;
+    private static final int ICON_TAG = 0x4D617312;
+    private static final int SWITCH_TAG = 0x4D617313;
+    private static final int SHEET_TAG = 0x4D617314;
+
+    // Pastel circle fills + deep saturated dark icon inks
+    private static final int[][] PASTEL_PAIRS = {
+            {0xFFB8DCFF, 0xFF003258}, // Sky blue
+            {0xFFF6DCA8, 0xFF452B00}, // Warm amber
+            {0xFFFFD8B8, 0xFF4F2500}, // Soft peach
+            {0xFFB6F0C0, 0xFF003919}, // Mint green
+            {0xFFFFC2D4, 0xFF5C112B}, // Soft rose
+            {0xFFC5D0FF, 0xFF13266B}, // Periwinkle
+            {0xFFB4ECFA, 0xFF003642}, // Aqua cyan
+            {0xFFE4C4FF, 0xFF3E1263}, // Soft lavender
+    };
+
+    private static SharedPreferences prefs() {
+        Context ctx = Margy.context();
+        return ctx == null ? null : ctx.getSharedPreferences(Margy.PREFS, Context.MODE_PRIVATE);
+    }
+
+    static boolean isEnabled() {
+        SharedPreferences p = prefs();
+        return p == null || p.getBoolean(KEY_SETTINGS_M3, true);
+    }
+
+    static void setEnabled(boolean on) {
+        SharedPreferences p = prefs();
+        if (p != null) p.edit().putBoolean(KEY_SETTINGS_M3, on).apply();
+    }
+
+    static boolean colorfulIcons() {
+        SharedPreferences p = prefs();
+        return p == null || p.getBoolean(KEY_COLORFUL_ICONS, true);
+    }
+
+    static void setColorfulIcons(boolean on) {
+        SharedPreferences p = prefs();
+        if (p != null) p.edit().putBoolean(KEY_COLORFUL_ICONS, on).apply();
+    }
+
+    /**
+     * Returns [shapeFill, iconInk]: always a soft light pastel shape with a deep saturated
+     * dark icon inside.
+     */
+    static int[] badgeColors(ProfileM3.Roles r, int index) {
+        int slot = Math.abs(index);
+        if (colorfulIcons()) {
+            if (slot == 0) {
+                return monetPastelPair(r, 0);
+            }
+            return PASTEL_PAIRS[(slot - 1) % PASTEL_PAIRS.length];
+        }
+        return monetPastelPair(r, slot % 3);
+    }
+
+    /** Pure Monet light-pastel shape + deep dark saturated icon for primary / secondary / tertiary. */
+    static int[] monetPastelPair(ProfileM3.Roles r, int which) {
+        if (r.dark) {
+            if (which == 0) return new int[] {r.primary, r.onPrimary};
+            if (which == 1) return new int[] {r.secondaryLight, r.onSecondaryLight};
+            return new int[] {r.tertiaryLight, r.onTertiaryLight};
+        }
+        if (which == 0) return new int[] {r.primaryContainer, r.onPrimaryContainer};
+        if (which == 1) return new int[] {r.secondary, r.onSecondary};
+        return new int[] {r.tertiaryContainer, r.onTertiaryContainer};
+    }
+
+    // ------------------------------------------------------------- watching TikTok screens
+
+    static void watch(Activity activity) {
+        if (activity == null || !isEnabled()) return;
+        String name = activity.getClass().getName();
+        if (name.startsWith("cat.narezany.margyt.")) return;
+        String lower = name.toLowerCase(Locale.US);
+        // Never touch camera, record, live player, or splash
+        if (lower.contains("record") || lower.contains("camera") || lower.contains("liveplay")
+                || lower.contains("splash") || lower.contains("enlargeavatar")) {
+            return;
+        }
+        boolean isMain = lower.contains("mainactivity") || lower.endsWith(".main");
+        boolean isSettingsLike = !isMain && (lower.contains("setting")
+                || lower.contains("display")
+                || lower.contains("dark")
+                || lower.contains("theme")
+                || lower.contains("privacy")
+                || lower.contains("notification")
+                || lower.contains("security")
+                || lower.contains("account")
+                || lower.contains("accessibility")
+                || lower.contains("playback")
+                || lower.contains("language")
+                || lower.contains("caption")
+                || lower.contains("creator")
+                || lower.contains("power")
+                || lower.contains("container")
+                || lower.contains("wellbeing")
+                || lower.contains("compliance"));
+        if (!isSettingsLike && !isMain) return;
+
+        View decor = activity.getWindow() == null ? null : activity.getWindow().getDecorView();
+        if (decor == null || decor.getTag(WATCH_TAG) != null) return;
+        decor.setTag(WATCH_TAG, Boolean.TRUE);
+        Watcher watcher = new Watcher(activity, isSettingsLike);
+        decor.getViewTreeObserver().addOnGlobalLayoutListener(watcher);
+        if (!isSettingsLike) {
+            decor.getViewTreeObserver().addOnWindowFocusChangeListener(hasFocus -> {
+                if (!hasFocus && isEnabled()) {
+                    watcher.styleSheetsSoon();
+                }
+            });
+        }
+    }
+
+    private static final class Watcher implements ViewTreeObserver.OnGlobalLayoutListener {
+        private final WeakReference<Activity> host;
+        private final boolean fullScreen;
+        private long lastRun;
+
+        Watcher(Activity activity, boolean fullScreen) {
+            this.host = new WeakReference<>(activity);
+            this.fullScreen = fullScreen;
+        }
+
+        @Override
+        public void onGlobalLayout() {
+            if (!isEnabled()) return;
+            long now = SystemClock.uptimeMillis();
+            if (now - lastRun < 140L) return;
+            lastRun = now;
+            Activity activity = host.get();
+            if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+            try {
+                View decor = activity.getWindow() == null ? null : activity.getWindow().getDecorView();
+                if (decor == null) return;
+                ProfileM3.Roles r = ProfileM3.rolesFor(Themes.isDark() ? 0xFF000000 : 0xFFFFFFFF);
+                View content = decor.findViewById(android.R.id.content);
+                if (!(content instanceof ViewGroup)) return;
+
+                if (fullScreen) {
+                    applySettingsWindow(activity, r);
+                    styleSettingsTree((ViewGroup) content, r, 0);
+                } else {
+                    // MainActivity: style Profile side drawer AND open video long-press/share sheets
+                    findAndStyleDrawers((ViewGroup) content, r, 0);
+                    styleOpenSheets(decor, r);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        void styleSheetsSoon() {
+            Activity activity = host.get();
+            if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+            View decor = activity.getWindow() == null ? null : activity.getWindow().getDecorView();
+            if (decor == null) return;
+            Runnable run = () -> {
+                try {
+                    if (!isEnabled()) return;
+                    ProfileM3.Roles r = ProfileM3.rolesFor(Themes.isDark() ? 0xFF000000 : 0xFFFFFFFF);
+                    styleOpenSheets(decor, r);
+                } catch (Throwable ignored) {
+                }
+            };
+            run.run();
+            decor.postDelayed(run, 100L);
+            decor.postDelayed(run, 280L);
+        }
+    }
+
+    private static void applySettingsWindow(Activity activity, ProfileM3.Roles r) {
+        try {
+            if (activity.getWindow() != null && !FrutigerAero.isEnabled()) {
+                activity.getWindow().setStatusBarColor(r.ground);
+                activity.getWindow().setNavigationBarColor(r.ground);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    // ------------------------------------------------------------- Profile side drawer
+
+    /** Finds TikTok's Profile side drawer ("Настройки и конфиденциальность", "Баланс", etc.) inside MainActivity. */
+    private static void findAndStyleDrawers(ViewGroup root, ProfileM3.Roles r, int depth) {
+        if (root == null || depth > 10 || root.getVisibility() != View.VISIBLE) return;
+        if (root.getTag(SettingsRow.TAG) != null) return;
+        String cls = root.getClass().getName().toLowerCase(Locale.US);
+        boolean looksLikeDrawer = cls.contains("drawer") || cls.contains("profilemenu") || cls.contains("sidebar");
+        if (!looksLikeDrawer && isDrawerPanel(root)) {
+            looksLikeDrawer = true;
+        }
+        if (looksLikeDrawer) {
+            float unit = root.getResources().getDisplayMetrics().density;
+            if (!FrutigerAero.isEnabled()) {
+                root.setBackgroundColor(r.ground);
+            }
+            clearDrawerTopStrip(root, r, unit);
+            styleListHierarchy(root, r, 0, true);
+            return;
+        }
+        int count = root.getChildCount();
+        for (int i = 0; i < count; i++) {
+            View child = root.getChildAt(i);
+            if (child instanceof ViewGroup && child.getVisibility() == View.VISIBLE) {
+                findAndStyleDrawers((ViewGroup) child, r, depth + 1);
+            }
+        }
+    }
+
+    /** Removes the lighter status-bar / header strip at the very top of the Profile side drawer. */
+    private static void clearDrawerTopStrip(ViewGroup drawer, ProfileM3.Roles r, float unit) {
+        int statusH = getStatusBarHeight(drawer.getContext(), unit);
+        int maxStripH = statusH + Math.round(32f * unit);
+        int screenW = drawer.getResources().getDisplayMetrics().widthPixels;
+        int screenH = drawer.getResources().getDisplayMetrics().heightPixels;
+
+        // 1) Walk ancestors: clear DrawerLayout's native mStatusBarBackground (drawn in onDraw, not a child View!)
+        //    and find the outermost drawer panel container.
+        ViewGroup outermost = drawer;
+        Object up = drawer.getParent();
+        for (int i = 0; i < 6 && up instanceof ViewGroup; i++) {
+            ViewGroup vg = (ViewGroup) up;
+            clearDrawerLayoutStatusBar(vg);
+            int w = vg.getWidth(), h = vg.getHeight();
+            if (w >= screenW * 0.62f && w <= screenW * 0.96f && h >= screenH * 0.65f) {
+                outermost = vg;
+                if (!FrutigerAero.isEnabled()) {
+                    vg.setBackgroundColor(r.ground);
+                }
+            }
+            up = vg.getParent();
+        }
+        clearDrawerLayoutStatusBar(outermost);
+
+        // 2) Walk all descendants of the outermost drawer panel and clear any top status-bar spacer/scrim
+        clearTopStripWalk(outermost, r, statusH, maxStripH, 0);
+
+        // 3) Clear any sibling top-strip view aligned with the drawer
+        int[] dLoc = new int[2];
+        outermost.getLocationOnScreen(dLoc);
+        if (outermost.getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) outermost.getParent();
+            for (int i = 0; i < parent.getChildCount(); i++) {
+                View sibling = parent.getChildAt(i);
+                if (sibling == outermost || sibling.getVisibility() != View.VISIBLE) continue;
+                int h = sibling.getHeight();
+                int w = sibling.getWidth();
+                int[] loc = new int[2];
+                sibling.getLocationOnScreen(loc);
+                if (h > 0 && h <= maxStripH && loc[1] <= statusH && w >= Math.round(100f * unit)
+                        && loc[0] >= dLoc[0] - Math.round(24f * unit)
+                        && firstLabelText(sibling, 0).isEmpty()) {
+                    sibling.setBackgroundColor(Color.TRANSPARENT);
+                    sibling.setBackgroundTintList(null);
+                    if (sibling instanceof ImageView) ((ImageView) sibling).setImageDrawable(null);
+                }
+            }
+        }
+    }
+
+    private static void clearDrawerLayoutStatusBar(ViewGroup vg) {
+        try {
+            vg.getClass().getMethod("setStatusBarBackgroundColor", int.class).invoke(vg, Color.TRANSPARENT);
+        } catch (Throwable ignored) {
+        }
+        try {
+            vg.getClass().getMethod("setStatusBarBackground", Drawable.class).invoke(vg, (Object) null);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void clearTopStripWalk(ViewGroup group, ProfileM3.Roles r, int statusH, int maxStripH, int depth) {
+        if (group == null || depth > 8) return;
+        int minW = Math.round(100f * group.getResources().getDisplayMetrics().density);
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View c = group.getChildAt(i);
+            if (c.getVisibility() != View.VISIBLE) continue;
+            int h = c.getHeight();
+            int w = c.getWidth();
+            int[] loc = new int[2];
+            c.getLocationOnScreen(loc);
+            // Any wide empty status-bar spacer / scrim bar at the top of the drawer -> match drawer ground
+            if (h > 0 && h <= maxStripH && w >= minW && loc[1] <= 20) {
+                if (firstLabelText(c, 0).isEmpty()) {
+                    c.setBackgroundTintList(null);
+                    c.setBackgroundColor(FrutigerAero.isEnabled() ? Color.TRANSPARENT : r.ground);
+                    if (Build.VERSION.SDK_INT >= 23 && c.getForeground() != null) {
+                        c.setForeground(null);
+                    }
+                    if (c instanceof ImageView) {
+                        ((ImageView) c).setImageDrawable(null);
+                    }
+                    if (!(c instanceof ViewGroup)) continue;
+                }
+            }
+            if (c instanceof ViewGroup) {
+                clearTopStripWalk((ViewGroup) c, r, statusH, maxStripH, depth + 1);
+            }
+        }
+    }
+
+    private static boolean hasAnyImageView(View v, int depth) {
+        if (v == null || depth > 3) return false;
+        if (v instanceof ImageView) return true;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (hasAnyImageView(g.getChildAt(i), depth + 1)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static int getStatusBarHeight(Context ctx, float unit) {
+        try {
+            int resId = ctx.getResources().getIdentifier("status_bar_height", "dimen", "android");
+            if (resId > 0) return ctx.getResources().getDimensionPixelSize(resId);
+        } catch (Throwable ignored) {
+        }
+        return Math.round(32f * unit);
+    }
+
+    private static boolean isDrawerPanel(ViewGroup group) {
+        int w = group.getWidth();
+        int h = group.getHeight();
+        if (w <= 0 || h <= 0) return false;
+        int screenW = group.getResources().getDisplayMetrics().widthPixels;
+        int screenH = group.getResources().getDisplayMetrics().heightPixels;
+        if (w < screenW * 0.62f || w > screenW * 0.96f || h < screenH * 0.65f) return false;
+        return containsSettingsAnchorText(group, 0);
+    }
+
+    private static boolean containsSettingsAnchorText(View view, int depth) {
+        if (view == null || depth > 6 || view.getVisibility() != View.VISIBLE) return false;
+        if (view instanceof TextView) {
+            CharSequence cs = ((TextView) view).getText();
+            if (cs != null) {
+                String s = cs.toString().toLowerCase(Locale.ROOT);
+                if (s.contains("настройки и конфиденциальность")
+                        || s.contains("settings and privacy")
+                        || s.contains("tiktok studio")
+                        || s.contains("центр активности")
+                        || s.contains("activity center")) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) view;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (containsSettingsAnchorText(g.getChildAt(i), depth + 1)) return true;
+            }
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------- Video long-press / share / filter sheets
+
+    /** Called directly from the bytecode-hooked Dialog.show() (DownloadChoice.show) — zero hidden APIs. */
+    /** Called directly from the bytecode-hooked TuxSheet.onActivityCreated(Bundle). */
+    public static void onTuxSheet(Object sheet) {
+        if (sheet == null || !isEnabled()) return;
+        try {
+            Object dlg = sheet.getClass().getMethod("getDialog").invoke(sheet);
+            if (dlg instanceof android.app.Dialog) {
+                onDialogShow((android.app.Dialog) dlg);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static void onDialogShow(final android.app.Dialog dialog) {
+        if (dialog == null || !isEnabled()) return;
+        try {
+            if (dialog.getWindow() == null) return;
+            final View decor = dialog.getWindow().getDecorView();
+            if (!(decor instanceof ViewGroup)) return;
+            final ViewGroup winRoot = (ViewGroup) decor;
+            final WeakReference<android.app.Dialog> dRef = new WeakReference<>(dialog);
+            final WeakReference<ViewGroup> vRef = new WeakReference<>(winRoot);
+            Runnable apply = () -> {
+                android.app.Dialog d = dRef.get();
+                ViewGroup vg = vRef.get();
+                if (d == null || !d.isShowing() || vg == null || !vg.isAttachedToWindow()) return;
+                if (!isEnabled()) return;
+                try {
+                    if (isVideoActionSheet(vg)) {
+                        ProfileM3.Roles r = ProfileM3.rolesFor(Themes.isDark() ? 0xFF000000 : 0xFFFFFFFF);
+                        styleVideoActionSheet(vg, r);
+                    }
+                } catch (Throwable ignored) {
+                }
+            };
+            winRoot.post(apply);
+            winRoot.postDelayed(apply, 100L);
+            winRoot.postDelayed(apply, 280L);
+            if (winRoot.getTag(WATCH_TAG) == null) {
+                winRoot.setTag(WATCH_TAG, Boolean.TRUE);
+                winRoot.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
+                    private long lastRun;
+                    @Override
+                    public void onGlobalLayout() {
+                        if (!isEnabled()) return;
+                        long now = SystemClock.uptimeMillis();
+                        if (now - lastRun < 100L) return;
+                        lastRun = now;
+                        apply.run();
+                    }
+                });
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static List<View> openWindows() {
+        List<View> out = new ArrayList<>();
+        try {
+            Class<?> global = Class.forName("android.view.WindowManagerGlobal");
+            Object manager = global.getMethod("getInstance").invoke(null);
+            Field views = global.getDeclaredField("mViews");
+            views.setAccessible(true);
+            Object held = views.get(manager);
+            if (held instanceof List) {
+                for (Object o : (List<?>) held) {
+                    if (o instanceof View) out.add((View) o);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    private static void styleOpenSheets(View mainDecor, ProfileM3.Roles r) {
+        List<View> wins = openWindows();
+        if (wins.size() <= 1) return;
+        for (int i = wins.size() - 1; i >= 0; i--) {
+            View w = wins.get(i);
+            if (w == null || w == mainDecor || w.getVisibility() != View.VISIBLE) continue;
+            if (!(w instanceof ViewGroup)) continue;
+            if (!isVideoActionSheet(w)) continue;
+            styleVideoActionSheet((ViewGroup) w, r);
+            if (w.getTag(WATCH_TAG) == null) {
+                w.setTag(WATCH_TAG, Boolean.TRUE);
+                final WeakReference<ViewGroup> ref = new WeakReference<>((ViewGroup) w);
+                w.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
+                    private long lastSheetRun;
+                    @Override
+                    public void onGlobalLayout() {
+                        if (!isEnabled()) return;
+                        long now = SystemClock.uptimeMillis();
+                        if (now - lastSheetRun < 120L) return;
+                        lastSheetRun = now;
+                        ViewGroup vg = ref.get();
+                        if (vg == null || !vg.isAttachedToWindow()) return;
+                        try {
+                            ProfileM3.Roles roles = ProfileM3.rolesFor(Themes.isDark() ? 0xFF000000 : 0xFFFFFFFF);
+                            styleVideoActionSheet(vg, roles);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    private static boolean isVideoActionSheet(View root) {
+        int[] hits = new int[1];
+        scanSheetKeywords(root, 0, hits);
+        return hits[0] >= 2;
+    }
+
+    private static void scanSheetKeywords(View v, int depth, int[] hits) {
+        if (v == null || depth > 12 || hits[0] >= 2 || v.getVisibility() != View.VISIBLE) return;
+        if (v instanceof TextView) {
+            CharSequence cs = ((TextView) v).getText();
+            if (cs != null) {
+                String s = cs.toString().toLowerCase(Locale.ROOT);
+                if (s.contains("поделиться") || s.contains("share")
+                        || s.contains("репост") || s.contains("repost")
+                        || s.contains("отправить") || s.contains("send")
+                        || s.contains("другие друзья") || s.contains("more friends")
+                        || s.contains("неинтересно") || s.contains("не интересно") || s.contains("not interested")
+                        || s.contains("жалоба") || s.contains("report")
+                        || s.contains("скорость") || s.contains("playback speed")
+                        || s.contains("очистить экран") || s.contains("clear display")
+                        || s.contains("автоматическая прокрутка") || s.contains("auto scroll")
+                        || s.contains("почему это показано") || s.contains("скачать")
+                        || s.contains("лайки и сохранения") || s.contains("упоминания")
+                        || s.contains("субтитры и перевод") || s.contains("картинка в картинке")
+                        || s.contains("продвижение")) {
+                    hits[0]++;
+                }
+            }
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                scanSheetKeywords(g.getChildAt(i), depth + 1, hits);
+            }
+        }
+    }
+
+    private static void styleVideoActionSheet(ViewGroup winRoot, ProfileM3.Roles r) {
+        float unit = winRoot.getResources().getDisplayMetrics().density;
+        int screenH = winRoot.getResources().getDisplayMetrics().heightPixels;
+        int screenW = winRoot.getResources().getDisplayMetrics().widthPixels;
+
+        // Find the bottom-sheet body container and apply clean Monet ground + 28dp top corners
+        ViewGroup sheetBody = findSheetBody(winRoot, screenW, screenH, 0);
+        if (sheetBody == null) sheetBody = winRoot;
+
+        int sheetTop = 0;
+        int[] bodyLoc = new int[2];
+        sheetBody.getLocationOnScreen(bodyLoc);
+        sheetTop = bodyLoc[1];
+
+        if (!FrutigerAero.isEnabled()) {
+            int sig = r.ground ^ (r.container * 31) ^ (r.high * 131);
+            if (!Integer.valueOf(sig).equals(sheetBody.getTag(SHEET_TAG))) {
+                sheetBody.setTag(SHEET_TAG, sig);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setColor(r.ground);
+                float cr = 28f * unit;
+                bg.setCornerRadii(new float[] {cr, cr, cr, cr, 0f, 0f, 0f, 0f});
+                sheetBody.setBackground(bg);
+            }
+        }
+
+        // Find Y coordinate of "Поделиться" / "Share" row so we know which row is the top action icons row
+        int shareRowY = findTextY(sheetBody, "поделиться", "share", 0);
+        if (shareRowY <= 0) shareRowY = sheetTop + Math.round(130f * unit);
+
+        styleSheetTree(sheetBody, r, unit, sheetTop, shareRowY, 0);
+        styleSwitchesInside(sheetBody, r, unit, 0);
+    }
+
+    private static ViewGroup findSheetBody(ViewGroup g, int screenW, int screenH, int depth) {
+        if (g == null || depth > 7) return null;
+        int w = g.getWidth(), h = g.getHeight();
+        int[] loc = new int[2];
+        g.getLocationOnScreen(loc);
+        if (w >= screenW * 0.9f && h >= screenH * 0.25f && h <= screenH * 0.85f && loc[1] >= screenH * 0.15f) {
+            if (g.getBackground() != null) return g;
+        }
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (c instanceof ViewGroup && c.getVisibility() == View.VISIBLE) {
+                ViewGroup hit = findSheetBody((ViewGroup) c, screenW, screenH, depth + 1);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
+    private static int findTextY(View v, String a, String b, int depth) {
+        if (v == null || depth > 10 || v.getVisibility() != View.VISIBLE) return -1;
+        if (v instanceof TextView) {
+            CharSequence cs = ((TextView) v).getText();
+            if (cs != null) {
+                String s = cs.toString().toLowerCase(Locale.ROOT);
+                if (s.contains(a) || s.contains(b)) {
+                    int[] loc = new int[2];
+                    v.getLocationOnScreen(loc);
+                    return loc[1];
+                }
+            }
+            return -1;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                int y = findTextY(g.getChildAt(i), a, b, depth + 1);
+                if (y > 0) return y;
+            }
+        }
+        return -1;
+    }
+
+    private static void styleSheetTree(ViewGroup g, ProfileM3.Roles r, float unit, int sheetTop, int shareRowY, int depth) {
+        if (g == null || depth > 12 || g.getVisibility() != View.VISIBLE) return;
+        int[] loc = new int[2];
+        g.getLocationOnScreen(loc);
+        int w = g.getWidth(), h = g.getHeight();
+
+        // 1) Fix top action bar circular buttons (above "Поделиться"): replace dark/black icons with light Monet ink on surfaceContainerHigh circles
+        if (loc[1] >= sheetTop && loc[1] + h <= shareRowY + Math.round(24f * unit)) {
+            if (w >= Math.round(36f * unit) && w <= Math.round(68f * unit)
+                    && Math.abs(w - h) <= Math.round(10f * unit)) {
+                ImageView glyph = findOnlyImage(g, 0);
+                if (glyph != null) {
+                    GradientDrawable circle = new GradientDrawable();
+                    circle.setShape(GradientDrawable.OVAL);
+                    circle.setColor(r.high);
+                    g.setBackground(circle);
+                    tintGlyph(glyph, r.ink);
+                    return;
+                }
+            }
+        }
+
+        // 2) Replace ALL clashing dark-gray / neutral card blocks & rows inside the sheet with unified Monet surfaceContainer
+        int screenW = g.getResources().getDisplayMetrics().widthPixels;
+        int screenH = g.getResources().getDisplayMetrics().heightPixels;
+        if (depth >= 1 && w >= screenW * 0.72f && h >= Math.round(38f * unit) && h < screenH * 0.65f
+                && !FrutigerAero.isEnabled()) {
+            Drawable bg = g.getBackground();
+            if (bg != null && !(bg instanceof ModularRowDrawable)) {
+                boolean parentIsCard = g.getParent() instanceof View && Boolean.TRUE.equals(((View) g.getParent()).getTag(SHEET_TAG));
+                boolean isTransparentColor = bg instanceof ColorDrawable && Color.alpha(((ColorDrawable) bg).getColor()) == 0;
+                if (!isTransparentColor) {
+                    boolean shouldRecolor = false;
+                    if (bg instanceof ColorDrawable) {
+                        int col = ((ColorDrawable) bg).getColor();
+                        shouldRecolor = Color.alpha(col) > 120 && isNeutralSurface(col);
+                    } else {
+                        // Wide card or row container with GradientDrawable / StateListDrawable / RippleDrawable / ShapeDrawable
+                        shouldRecolor = true;
+                    }
+                    if (shouldRecolor) {
+                        int cardSig = r.container ^ (parentIsCard ? 1 : 2);
+                        if (!Integer.valueOf(cardSig).equals(g.getTag(ROW_TAG))) {
+                            g.setTag(ROW_TAG, cardSig);
+                            g.setBackgroundTintList(null);
+                            if (parentIsCard) {
+                                // Already inside a styled Monet rounded card -> make row transparent so parent's 20dp corners show cleanly
+                                g.setBackgroundColor(Color.TRANSPARENT);
+                            } else {
+                                GradientDrawable card = new GradientDrawable();
+                                card.setColor(r.container);
+                                card.setCornerRadius(20f * unit);
+                                g.setBackground(card);
+                                g.setTag(SHEET_TAG, Boolean.TRUE);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (c.getVisibility() != View.VISIBLE) continue;
+
+            // Style "Отправить" / "Send" pill buttons in Monet primary
+            if (c instanceof TextView) {
+                CharSequence cs = ((TextView) c).getText();
+                if (cs != null) {
+                    String s = cs.toString().trim().toLowerCase(Locale.ROOT);
+                    if (s.equals("отправить") || s.equals("send")) {
+                        GradientDrawable pill = new GradientDrawable();
+                        pill.setColor(r.primary);
+                        pill.setCornerRadius(18f * unit);
+                        c.setBackground(pill);
+                        ((TextView) c).setTextColor(r.onPrimary);
+                        continue;
+                    }
+                }
+            }
+
+            // Direct circular ImageView in top action row (when button itself is an ImageView)
+            if (c instanceof ImageView) {
+                int[] cloc = new int[2];
+                c.getLocationOnScreen(cloc);
+                int cw = c.getWidth(), ch = c.getHeight();
+                if (cloc[1] >= sheetTop && cloc[1] + ch <= shareRowY + Math.round(24f * unit)
+                        && cw >= Math.round(20f * unit) && cw <= Math.round(64f * unit)
+                        && Math.abs(cw - ch) <= Math.round(10f * unit)) {
+                    tintGlyph((ImageView) c, r.ink);
+                    if (cw >= Math.round(38f * unit) && c.getBackground() != null) {
+                        GradientDrawable circle = new GradientDrawable();
+                        circle.setShape(GradientDrawable.OVAL);
+                        circle.setColor(r.high);
+                        c.setBackground(circle);
+                    }
+                }
+                continue;
+            }
+
+            if (isSwitchControl(c, unit)) {
+                styleSwitch(c, r, unit);
+                continue;
+            }
+            if (c instanceof ViewGroup) {
+                styleSheetTree((ViewGroup) c, r, unit, sheetTop, shareRowY, depth + 1);
+            }
+        }
+    }
+
+    private static void tintGlyph(ImageView iv, int color) {
+        try {
+            iv.getClass().getMethod("setTintColor", int.class).invoke(iv, color);
+        } catch (Throwable ignored) {
+        }
+        iv.setImageTintList(android.content.res.ColorStateList.valueOf(color));
+        iv.setColorFilter(color, PorterDuff.Mode.SRC_IN);
+    }
+
+    private static ImageView findOnlyImage(View v, int depth) {
+        if (v == null || depth > 3) return null;
+        if (v instanceof ImageView) return (ImageView) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            ImageView found = null;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                ImageView hit = findOnlyImage(g.getChildAt(i), depth + 1);
+                if (hit != null) {
+                    if (found != null) return null;
+                    found = hit;
+                }
+            }
+            return found;
+        }
+        return null;
+    }
+
+    private static boolean isNeutralSurface(int col) {
+        int r = Color.red(col), g = Color.green(col), b = Color.blue(col);
+        int max = Math.max(r, Math.max(g, b));
+        int min = Math.min(r, Math.min(g, b));
+        return (max - min) < 42;
+    }
+
+    // ------------------------------------------------------------- styling settings & drawers
+
+    private static void styleSettingsTree(ViewGroup group, ProfileM3.Roles r, int depth) {
+        if (group == null || depth > 14 || group.getVisibility() != View.VISIBLE) return;
+        // Never touch LotusTok's own injected SettingsRow banner
+        if (group.getTag(SettingsRow.TAG) != null) return;
+        float unit = group.getResources().getDisplayMetrics().density;
+
+        if (depth <= 3 && !FrutigerAero.isEnabled()) {
+            Drawable bg = group.getBackground();
+            if (bg instanceof ColorDrawable) {
+                int c = ((ColorDrawable) bg).getColor();
+                if (Color.alpha(c) > 200 && (NavBar.bright(c) < 0.5f) == r.dark) {
+                    group.setBackgroundColor(r.ground);
+                }
+            }
+        }
+
+        styleListContainerIfApplicable(group, r, unit, false);
+
+        int count = group.getChildCount();
+        for (int i = 0; i < count; i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE) continue;
+            if (child.getTag(SettingsRow.TAG) != null) continue;
+            if (isSwitchControl(child, unit)) {
+                styleSwitch(child, r, unit);
+            } else if (child instanceof ViewGroup) {
+                styleSettingsTree((ViewGroup) child, r, depth + 1);
+            }
+        }
+    }
+
+    private static void styleListHierarchy(ViewGroup group, ProfileM3.Roles r, int depth, boolean inDrawer) {
+        if (group == null || depth > 12 || group.getVisibility() != View.VISIBLE) return;
+        if (group.getTag(SettingsRow.TAG) != null) return;
+        float unit = group.getResources().getDisplayMetrics().density;
+
+        // Hide thin horizontal divider lines anywhere in the drawer
+        if (inDrawer) {
+            int h = group.getHeight();
+            int w = group.getWidth();
+            if (h > 0 && h <= Math.round(3f * unit) && w > Math.round(100f * unit)) {
+                group.setBackgroundColor(Color.TRANSPARENT);
+                return;
+            }
+        }
+
+        int[] styledKinds = styleListContainerIfApplicable(group, r, unit, inDrawer);
+
+        int count = group.getChildCount();
+        for (int i = 0; i < count; i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE) continue;
+            if (child.getTag(SettingsRow.TAG) != null) continue;
+            // Skip children already styled as leaf rows, headers, or dividers
+            if (styledKinds != null && i < styledKinds.length && styledKinds[i] != 0) continue;
+            if (inDrawer && child.getHeight() > 0 && child.getHeight() <= Math.round(3f * unit)
+                    && child.getWidth() > Math.round(100f * unit)) {
+                child.setBackgroundColor(Color.TRANSPARENT);
+                continue;
+            }
+            if (isSwitchControl(child, unit)) {
+                styleSwitch(child, r, unit);
+            } else if (child instanceof ViewGroup) {
+                styleListHierarchy((ViewGroup) child, r, depth + 1, inDrawer);
+            }
+        }
+    }
+
+    /**
+     * If `group` is a vertical list (RecyclerView or vertical LinearLayout) holding menu/settings rows,
+     * converts consecutive rows into modular Material 3 segmented cards, colors section headers in Monet
+     * primary, hides flat dividers, styles leading icons with roomy 38dp pastel circles, and upgrades
+     * all switches inside.
+     *
+     * Returns the per-child kind array (0=other/recurse, 1=row, 2=header, 3=divider) when applied,
+     * or null if this container was not styled as a list.
+     */
+    private static int[] styleListContainerIfApplicable(ViewGroup group, ProfileM3.Roles r, float unit, boolean inDrawer) {
+        int count = group.getChildCount();
+        if (count < 1) return null;
+        String cls = group.getClass().getName().toLowerCase(Locale.US);
+        boolean isRecycler = cls.contains("recyclerview");
+        boolean isLinear = group instanceof android.widget.LinearLayout
+                && ((android.widget.LinearLayout) group).getOrientation() == android.widget.LinearLayout.VERTICAL;
+        if (!isRecycler && !isLinear) return null;
+
+        int rowCount = 0;
+        int[] kind = new int[count]; // 0=other, 1=row, 2=header, 3=divider
+        for (int i = 0; i < count; i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE) continue;
+            if (child.getTag(SettingsRow.TAG) != null) continue;
+            int h = child.getHeight();
+            int w = child.getWidth();
+            if (h > 0 && h <= Math.round(3f * unit) && w > Math.round(100f * unit)) {
+                kind[i] = 3;
+            } else if (isMenuRowItem(child, unit)) {
+                kind[i] = 1;
+                rowCount++;
+            } else if (isSectionHeaderItem(child, unit)) {
+                kind[i] = 2;
+            }
+        }
+        int minRows = inDrawer ? 1 : 2;
+        if (rowCount < minRows) return null;
+
+        for (int i = 0; i < count; i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE) continue;
+            if (kind[i] == 3) {
+                child.setBackgroundColor(Color.TRANSPARENT);
+                continue;
+            }
+            if (kind[i] == 2) {
+                tintHeaderTexts(child, r.primary, 0);
+                continue;
+            }
+            if (kind[i] == 1) {
+                boolean first = true;
+                for (int p = i - 1; p >= 0; p--) {
+                    View prev = group.getChildAt(p);
+                    if (prev.getVisibility() != View.VISIBLE) continue;
+                    first = kind[p] != 1;
+                    break;
+                }
+                boolean last = true;
+                for (int n = i + 1; n < count; n++) {
+                    View next = group.getChildAt(n);
+                    if (next.getVisibility() != View.VISIBLE) continue;
+                    last = kind[n] != 1;
+                    break;
+                }
+                styleModularRow(child, r, first, last, unit);
+                if (child instanceof ViewGroup) {
+                    styleSwitchesInside((ViewGroup) child, r, unit, 0);
+                }
+            }
+        }
+        return kind;
+    }
+
+    private static boolean isMenuRowItem(View view, float unit) {
+        if (!(view instanceof ViewGroup)) return false;
+        int h = view.getHeight();
+        int w = view.getWidth();
+        if (h < Math.round(38f * unit) || h > Math.round(88f * unit)) return false;
+        if (w < Math.round(160f * unit)) return false;
+        ViewGroup vg = (ViewGroup) view;
+        // Reject section wrapper containers that hold a vertical list of nested rows or a header + row
+        if (vg instanceof android.widget.LinearLayout
+                && ((android.widget.LinearLayout) vg).getOrientation() == android.widget.LinearLayout.VERTICAL
+                && vg.getChildCount() >= 2) {
+            int subRows = 0;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View c = vg.getChildAt(i);
+                if (c.getVisibility() == View.VISIBLE && c instanceof ViewGroup
+                        && c.getHeight() >= Math.round(36f * unit)
+                        && (findLeadingIcon((ViewGroup) c, unit, 0) != null || hasSwitchInside((ViewGroup) c, unit, 0))) {
+                    subRows++;
+                }
+            }
+            if (subRows >= 1) return false;
+        }
+        String label = firstLabelText(vg, 0);
+        if (label.isEmpty()) return false;
+        return findLeadingIcon(vg, unit, 0) != null || hasSwitchInside(vg, unit, 0);
+    }
+
+    private static boolean isSectionHeaderItem(View view, float unit) {
+        int h = view.getHeight();
+        if (h <= 0 || h > Math.round(48f * unit)) return false;
+        if (view instanceof TextView) {
+            CharSequence cs = ((TextView) view).getText();
+            return cs != null && cs.length() > 0;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            if (findLeadingIcon(vg, unit, 0) != null || hasSwitchInside(vg, unit, 0)) return false;
+            return !firstLabelText(vg, 0).isEmpty();
+        }
+        return false;
+    }
+
+    private static void tintHeaderTexts(View view, int color, int depth) {
+        if (view == null || depth > 3) return;
+        if (view instanceof TextView) {
+            ((TextView) view).setTextColor(color);
+        } else if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                tintHeaderTexts(vg.getChildAt(i), color, depth + 1);
+            }
+        }
+    }
+
+    private static String firstLabelText(View view, int depth) {
+        if (view == null || depth > 4 || view.getVisibility() != View.VISIBLE) return "";
+        if (view instanceof TextView) {
+            CharSequence cs = ((TextView) view).getText();
+            if (cs != null) {
+                String s = cs.toString().trim();
+                if (!s.isEmpty()) return s;
+            }
+            return "";
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                String found = firstLabelText(vg.getChildAt(i), depth + 1);
+                if (!found.isEmpty()) return found;
+            }
+        }
+        return "";
+    }
+
+    private static boolean hasSwitchInside(ViewGroup g, float unit, int depth) {
+        if (depth > 4) return false;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (c.getVisibility() != View.VISIBLE) continue;
+            if (isSwitchControl(c, unit)) return true;
+            if (c instanceof ViewGroup && hasSwitchInside((ViewGroup) c, unit, depth + 1)) return true;
+        }
+        return false;
+    }
+
+    private static void styleSwitchesInside(ViewGroup g, ProfileM3.Roles r, float unit, int depth) {
+        if (depth > 12) return;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (c.getVisibility() != View.VISIBLE) continue;
+            if (isSwitchControl(c, unit)) {
+                styleSwitch(c, r, unit);
+            } else if (c instanceof ViewGroup) {
+                styleSwitchesInside((ViewGroup) c, r, unit, depth + 1);
+            }
+        }
+    }
+
+    /**
+     * Detects both standard Android Switch/SwitchCompat AND TikTok's obfuscated TuxSwitch:
+     * any Checkable / CompoundButton with pill-switch geometry (wider than tall, ~36-80dp x 18-48dp).
+     */
+    private static boolean isSwitchControl(View v, float unit) {
+        if (!(v instanceof Checkable)) return false;
+        String name = v.getClass().getSimpleName().toLowerCase(Locale.US);
+        if (name.contains("radio") || name.contains("checkbox")) return false;
+        if (name.contains("switch") || name.contains("toggle")) return true;
+        int w = v.getWidth();
+        int h = v.getHeight();
+        if (w <= 0 || h <= 0) return false;
+        return w >= Math.round(36f * unit) && w <= Math.round(80f * unit)
+                && h >= Math.round(18f * unit) && h <= Math.round(48f * unit)
+                && w >= h * 1.28f;
+    }
+
+    private static void styleModularRow(View row, ProfileM3.Roles r, boolean first, boolean last, float unit) {
+        float topR = (first ? 22f : 6f) * unit;
+        float botR = (last ? 22f : 6f) * unit;
+        int hInset = Math.round(10f * unit);
+        int vInset = Math.round(1.5f * unit);
+
+        int sig = (r.container ^ (first ? 1 : 0) ^ (last ? 2 : 0) ^ (FrutigerAero.isEnabled() ? 4 : 0));
+        Object prevTag = row.getTag(ROW_TAG);
+        if (!(prevTag instanceof Integer) || ((Integer) prevTag) != sig) {
+            row.setTag(ROW_TAG, sig);
+            row.setBackground(new ModularRowDrawable(r.container, topR, botR, hInset, vInset));
+            // Clear opaque flat background on immediate single-child wrapper so the modular card is visible
+            if (row instanceof ViewGroup && ((ViewGroup) row).getChildCount() == 1) {
+                View inner = ((ViewGroup) row).getChildAt(0);
+                if (inner.getBackground() instanceof ColorDrawable) {
+                    inner.setBackgroundColor(Color.TRANSPARENT);
+                }
+            }
+        }
+
+        // Style leading icon with a roomy 38dp pastel badge + deep dark saturated icon
+        if (row instanceof ViewGroup) {
+            View leading = findLeadingIcon((ViewGroup) row, unit, 0);
+            if (leading != null) {
+                String label = firstLabelText(row, 0);
+                int stableIdx = 1 + (Math.abs(label.hashCode()) % PASTEL_PAIRS.length);
+                styleLeadingIcon(leading, r, stableIdx, unit);
+            }
+        }
+    }
+
+    private static View findLeadingIcon(ViewGroup row, float unit, int depth) {
+        if (depth > 4) return null;
+        int maxLeft = Math.round(64f * unit);
+        int maxSize = Math.round(46f * unit);
+        int minSize = Math.round(14f * unit);
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View c = row.getChildAt(i);
+            if (c.getVisibility() != View.VISIBLE) continue;
+            if (c instanceof ImageView) {
+                int w = c.getWidth(), h = c.getHeight();
+                if (w >= minSize && h >= minSize && w <= maxSize && h <= maxSize && c.getLeft() <= maxLeft) {
+                    return c;
+                }
+            } else if (c instanceof ViewGroup) {
+                View found = findLeadingIcon((ViewGroup) c, unit, depth + 1);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static void styleLeadingIcon(View icon, ProfileM3.Roles r, int index, float unit) {
+        int[] pair = badgeColors(r, index);
+        int fill = pair[0];
+        int ink = pair[1];
+        int sig = fill ^ (ink << 1) ^ (colorfulIcons() ? 1 : 0) ^ (FrutigerAero.isEnabled() ? 2 : 0);
+        Object prev = icon.getTag(ICON_TAG);
+        if (prev instanceof Integer && ((Integer) prev) == sig) return;
+        icon.setTag(ICON_TAG, sig);
+
+        // Expand tight 24dp icon views to a roomy 38dp badge with 8dp inner padding so the glyph never clips
+        int badgePx = Math.round(38f * unit);
+        ViewGroup.LayoutParams lp = icon.getLayoutParams();
+        if (lp != null && (lp.width > 0 && lp.width < badgePx || lp.height > 0 && lp.height < badgePx)) {
+            lp.width = badgePx;
+            lp.height = badgePx;
+            icon.setLayoutParams(lp);
+        }
+        int pad = Math.round(8f * unit);
+        icon.setPadding(pad, pad, pad, pad);
+        icon.setBackground(new IconBadgeDrawable(fill, index, colorfulIcons()));
+        if (icon instanceof ImageView) {
+            ImageView iv = (ImageView) icon;
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iv.setColorFilter(ink, PorterDuff.Mode.SRC_IN);
+        }
+    }
+
+    private static void styleSwitch(View sw, ProfileM3.Roles r, float unit) {
+        if (Build.VERSION.SDK_INT < 23 || !(sw instanceof Checkable)) return;
+        int sig = r.primary ^ r.onPrimary ^ r.surfaceHighest ^ r.outline ^ r.container ^ (FrutigerAero.isEnabled() ? 7 : 0);
+        Object prev = sw.getTag(SWITCH_TAG);
+        if (prev instanceof Integer && ((Integer) prev) == sig && sw.getForeground() instanceof M3SwitchOverlayDrawable) {
+            sw.invalidate();
+            return;
+        }
+        sw.setTag(SWITCH_TAG, sig);
+        // Determine the actual card background behind the switch so the overlay blends seamlessly
+        int backdrop = r.container;
+        Object p = sw.getParent();
+        for (int i = 0; i < 4 && p instanceof View; i++) {
+            Drawable bg = ((View) p).getBackground();
+            if (bg instanceof ColorDrawable && Color.alpha(((ColorDrawable) bg).getColor()) > 200) {
+                backdrop = ((ColorDrawable) bg).getColor();
+                break;
+            }
+            p = ((View) p).getParent();
+        }
+        sw.setForeground(new M3SwitchOverlayDrawable((Checkable) sw, backdrop, r, unit));
+        sw.invalidate();
+    }
+
+    // ------------------------------------------------------------- drawables
+
+    private static final class ModularRowDrawable extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final RectF box = new RectF();
+        private final float[] radii;
+        private final int hInset, vInset, colour;
+
+        ModularRowDrawable(int colour, float topR, float botR, int hInset, int vInset) {
+            this.colour = colour;
+            this.hInset = hInset;
+            this.vInset = vInset;
+            this.radii = new float[] {topR, topR, topR, topR, botR, botR, botR, botR};
+            paint.setColor(colour);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.isEmpty()) return;
+            box.set(b.left + hInset, b.top + vInset, b.right - hInset, b.bottom - vInset);
+            if (box.width() <= 0 || box.height() <= 0) return;
+            path.rewind();
+            path.addRoundRect(box, radii, Path.Direction.CW);
+            canvas.drawPath(path, paint);
+            if (FrutigerAero.isEnabled()) {
+                FrutigerAero.drawTileGlassOverlay(canvas, path, box, colour);
+            }
+        }
+
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter cf) { paint.setColorFilter(cf); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    private static final class IconBadgeDrawable extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final int fill, shapeKind;
+        private final boolean circle;
+
+        IconBadgeDrawable(int fill, int index, boolean circle) {
+            this.fill = fill;
+            this.shapeKind = Math.abs(index) % Expressive.KINDS;
+            this.circle = circle;
+            paint.setColor(fill);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.isEmpty()) return;
+            float cx = b.exactCenterX();
+            float cy = b.exactCenterY();
+            float radius = Math.min(b.width(), b.height()) / 2f;
+            if (FrutigerAero.isEnabled()) {
+                FrutigerAero.drawGlassOrb(canvas, cx, cy, radius * 0.94f, fill, 1f);
+            } else if (circle) {
+                canvas.drawCircle(cx, cy, radius, paint);
+            } else {
+                Expressive.shape(path, shapeKind, cx, cy, radius, 1f, 0f);
+                canvas.drawPath(path, paint);
+            }
+        }
+
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter cf) { paint.setColorFilter(cf); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    /**
+     * Opaque Material 3 52x32 switch drawn as a foreground overlay over any TikTok Checkable switch
+     * (obfuscated TuxSwitch, SwitchCompat, Switch), preserving 100% of native click/accessibility handling.
+     */
+    private static final class M3SwitchOverlayDrawable extends Drawable {
+        private final WeakReference<Checkable> host;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path aeroPath = new Path();
+        private final RectF aeroBox = new RectF();
+        private final int backdrop, trackOn, thumbOn, trackOff, outlineOff;
+        private final float unit;
+
+        M3SwitchOverlayDrawable(Checkable btn, int backdrop, ProfileM3.Roles r, float unit) {
+            this.host = new WeakReference<>(btn);
+            this.backdrop = backdrop;
+            this.trackOn = r.primary;
+            this.thumbOn = r.onPrimary;
+            this.trackOff = r.surfaceHighest;
+            this.outlineOff = r.outline;
+            this.unit = unit;
+        }
+
+        @Override
+        public boolean isStateful() {
+            return true;
+        }
+
+        @Override
+        protected boolean onStateChange(int[] state) {
+            invalidateSelf();
+            return true;
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.isEmpty()) return;
+            Checkable btn = host.get();
+            boolean on = btn != null && btn.isChecked();
+
+            // Cover TikTok's native switch cleanly with the card color
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(backdrop | 0xFF000000);
+            canvas.drawRect(b, paint);
+
+            float swW = Math.min(b.width(), 52f * unit);
+            float swH = Math.min(b.height(), 32f * unit);
+            float left = b.exactCenterX() - swW / 2f;
+            float top = b.exactCenterY() - swH / 2f;
+            float right = left + swW;
+            float bottom = top + swH;
+            float cy = (top + bottom) / 2f;
+            float r = swH / 2f;
+
+            if (FrutigerAero.isEnabled()) {
+                aeroBox.set(left + unit, top + unit, right - unit, bottom - unit);
+                float ar = aeroBox.height() / 2f;
+                aeroPath.rewind();
+                aeroPath.addRoundRect(aeroBox, ar, ar, Path.Direction.CW);
+                int trackCol = on ? FrutigerAero.SKY_ACCENT : 0xFF0A243A;
+                FrutigerAero.drawGlassPanel(canvas, aeroPath, aeroBox, trackCol, Accent.colour(), !on, 0.95f);
+                float thumbR = (on ? 12f : 9.5f) * unit;
+                float cx = on ? (right - 15f * unit) : (left + 15f * unit);
+                FrutigerAero.drawGlassOrb(canvas, cx, cy, thumbR, on ? FrutigerAero.AQUA_GLOW : 0xFFB8DCED, 1f);
+                return;
+            }
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor((on ? trackOn : trackOff) | 0xFF000000);
+            canvas.drawRoundRect(left, top, right, bottom, r, r, paint);
+            if (!on) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(2f * unit);
+                paint.setColor(outlineOff | 0xFF000000);
+                canvas.drawRoundRect(left + unit, top + unit, right - unit, bottom - unit, r - unit, r - unit, paint);
+            }
+            float thumbR = (on ? 12f : 8f) * unit;
+            float cx = on ? (right - 16f * unit) : (left + 16f * unit);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor((on ? thumbOn : outlineOff) | 0xFF000000);
+            canvas.drawCircle(cx, cy, thumbR, paint);
+        }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter cf) {}
+        @Override public int getOpacity() { return PixelFormat.OPAQUE; }
+    }
+}

@@ -98,7 +98,7 @@ public final class Accent {
 
     private static volatile int cached;
 
-    static void reload() { cached = 0; forget(); }
+    static void reload() { cached = 0; forget(); Monet.clearCache(); ProfileM3.clearRolesCache(); }
 
     public static int colour() {
         int known = cached;
