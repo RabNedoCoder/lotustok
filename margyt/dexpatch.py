@@ -1813,6 +1813,7 @@ SETTINGS_M3_CLASS = "Lcat/narezany/margyt/TikTokSettingsM3;"
 SETTINGS_M3_LABEL = "native compose settings m3"
 SETTINGS_CELL_BODY = "LX/0LNL;"
 SETTINGS_CELL_HOST = "LX/0LNX;"
+SETTINGS_PRESS_INDICATION = "LX/0LWG;"
 
 
 def rewrite_compose_settings_m3(root: str, dex: Optional[bytes] = None) -> Dict[str, int]:
@@ -1845,7 +1846,7 @@ def rewrite_compose_settings_m3(root: str, dex: Optional[bytes] = None) -> Dict[
                 )
                 patched += 1
 
-            # 2) Monet surfaceContainer card color + 1.5dp outer vertical gap before background()
+            # 2) Monet surfaceContainer card color + 1.5dp outer vertical gap BEFORE clickable/toggleable & background()
             if "composeCardOuterModifier(" in text:
                 patched += 1
             else:
@@ -1854,7 +1855,7 @@ def rewrite_compose_settings_m3(root: str, dex: Optional[bytes] = None) -> Dict[
                     text,
                 )
                 m_outer = re.search(
-                    r"    move-object/from16 v6, v17\n(?:[ \t]*\n|[ \t]*\.line \d+\n)*    invoke-static \{v6, v4, v5, v7\}, LX/0LEP;->LIZIZ\(LX/0M8X;JLX/0LVX;\)LX/0M8X;\n",
+                    r"    invoke-static \{v9, v1, v13\}, LX/0M8x;->LIZIZ\(LX/0M8X;ZLkotlin/jvm/functions/Function1;\)LX/0M8X;\n(?:[ \t]*\n|[ \t]*\.line \d+\n)*    move-result-object v1\n",
                     text,
                 )
                 if m_color and m_outer:
@@ -1866,16 +1867,16 @@ def rewrite_compose_settings_m3(root: str, dex: Optional[bytes] = None) -> Dict[
                         1,
                     )
                     m_outer = re.search(
-                        r"    move-object/from16 v6, v17\n((?:[ \t]*\n|[ \t]*\.line \d+\n)*    invoke-static \{v6, v4, v5, v7\}, LX/0LEP;->LIZIZ\(LX/0M8X;JLX/0LVX;\)LX/0M8X;\n)",
+                        r"    invoke-static \{v9, v1, v13\}, LX/0M8x;->LIZIZ\(LX/0M8X;ZLkotlin/jvm/functions/Function1;\)LX/0M8X;\n(?:[ \t]*\n|[ \t]*\.line \d+\n)*    move-result-object v1\n",
                         text,
                     )
                     if m_outer:
                         text = text.replace(
                             m_outer.group(0),
-                            "    invoke-static/range {v17 .. v17}, %s->composeCardOuterModifier(Ljava/lang/Object;)Ljava/lang/Object;\n\n"
-                            "    move-result-object v6\n\n"
-                            "    check-cast v6, LX/0M8X;\n" % SETTINGS_M3_CLASS
-                            + m_outer.group(1),
+                            m_outer.group(0)
+                            + "\n    invoke-static {v1}, %s->composeCardOuterModifier(Ljava/lang/Object;)Ljava/lang/Object;\n\n"
+                            "    move-result-object v1\n\n"
+                            "    check-cast v1, LX/0M8X;\n" % SETTINGS_M3_CLASS,
                             1,
                         )
                         patched += 1
@@ -1913,6 +1914,27 @@ def rewrite_compose_settings_m3(root: str, dex: Optional[bytes] = None) -> Dict[
                 with open(path, "w", encoding="utf-8") as handle:
                     handle.write(text)
                 counts[SETTINGS_M3_LABEL] = counts.get(SETTINGS_M3_LABEL, 0) + patched
+
+    if dex is None or defines(dex, SETTINGS_PRESS_INDICATION):
+        path = _class_file(root, SETTINGS_PRESS_INDICATION)
+        if path:
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+            if "composePressColor(J)J" in text:
+                counts[SETTINGS_M3_LABEL] = counts.get(SETTINGS_M3_LABEL, 0) + 1
+            else:
+                press_anchor = "    iput-wide p1, p0, LX/0LWG;->LIZ:J\n"
+                if text.count(press_anchor) == 1:
+                    text = text.replace(
+                        press_anchor,
+                        "    invoke-static {p1, p2}, %s->composePressColor(J)J\n\n"
+                        "    move-result-wide p1\n\n" % SETTINGS_M3_CLASS
+                        + press_anchor,
+                        1,
+                    )
+                    with open(path, "w", encoding="utf-8") as handle:
+                        handle.write(text)
+                    counts[SETTINGS_M3_LABEL] = counts.get(SETTINGS_M3_LABEL, 0) + 1
 
     if dex is None or defines(dex, SETTINGS_CELL_HOST):
         path = _class_file(root, SETTINGS_CELL_HOST)
@@ -2491,7 +2513,7 @@ def rewrite_targets() -> List[str]:
     out.append(COMMENTS+"->bindCell(Ljava/lang/Object;)V")
     out.append(RAIL+"->bindNative(Ljava/lang/Object;)V")
     out.append("Lcat/narezany/margyt/PlayerTools;->resumed(Ljava/lang/Object;Ljava/lang/String;)V")
-    out.extend(["Lcat/narezany/margyt/Repost;->bind(Ljava/lang/Object;)V","Lcat/narezany/margyt/Repost;->anchor(Ljava/lang/Object;)V","Lcat/narezany/margyt/ProfileLayout;->bind(Ljava/lang/Object;Landroid/view/View;)V","Lcat/narezany/margyt/MessageTimes;->before(Ljava/lang/Object;)V","Lcat/narezany/margyt/MessageTimes;->bind(Ljava/lang/Object;Ljava/lang/Object;)V","Lcat/narezany/margyt/ModNotifications;->noPrompts()Z","Lcat/narezany/margyt/TikTokSettingsM3;->onTuxSheet(Ljava/lang/Object;)V","Lcat/narezany/margyt/ChatM3;->onBubbleView(Landroid/view/View;)V"])
+    out.extend(["Lcat/narezany/margyt/Repost;->bind(Ljava/lang/Object;)V","Lcat/narezany/margyt/Repost;->anchor(Ljava/lang/Object;)V","Lcat/narezany/margyt/ProfileLayout;->bind(Ljava/lang/Object;Landroid/view/View;)V","Lcat/narezany/margyt/MessageTimes;->before(Ljava/lang/Object;)V","Lcat/narezany/margyt/MessageTimes;->bind(Ljava/lang/Object;Ljava/lang/Object;)V","Lcat/narezany/margyt/ModNotifications;->noPrompts()Z","Lcat/narezany/margyt/TikTokSettingsM3;->onTuxSheet(Ljava/lang/Object;)V","Lcat/narezany/margyt/TikTokSettingsM3;->composePressColor(J)J","Lcat/narezany/margyt/ChatM3;->onBubbleView(Landroid/view/View;)V"])
     out.extend("%s->%s(Ljava/lang/String;)%s" % (FLAGS, method, boxed)
                for method, boxed, _unbox, _wide in FLAG_ANSWERS.values())
     out.append(HDR_QUESTION)

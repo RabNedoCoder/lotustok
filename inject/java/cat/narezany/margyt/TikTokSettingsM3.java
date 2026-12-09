@@ -1388,12 +1388,18 @@ public final class TikTokSettingsM3 {
         if (group.getTag(SettingsRow.TAG) != null) return;
         float unit = group.getResources().getDisplayMetrics().density;
 
-        if (depth <= 3 && !FrutigerAero.isEnabled()) {
-            Drawable bg = group.getBackground();
-            if (bg instanceof ColorDrawable) {
-                int c = ((ColorDrawable) bg).getColor();
-                if (Color.alpha(c) > 200 && (NavBar.bright(c) < 0.5f) == r.dark) {
-                    group.setBackgroundColor(r.ground);
+        if (depth <= 12 && !FrutigerAero.isEnabled() && group.getTag(ROW_TAG) == null) {
+            int screenW = group.getResources().getDisplayMetrics().widthPixels;
+            int screenH = group.getResources().getDisplayMetrics().heightPixels;
+            boolean isRootOrFullSurface = depth <= 3
+                    || (group.getWidth() >= screenW * 0.85f && group.getHeight() >= screenH * 0.35f);
+            if (isRootOrFullSurface) {
+                Drawable bg = group.getBackground();
+                if (bg instanceof ColorDrawable) {
+                    int c = ((ColorDrawable) bg).getColor();
+                    if (Color.alpha(c) > 200 && isNeutralSurface(c) && (NavBar.bright(c) < 0.5f) == r.dark) {
+                        group.setBackgroundColor(r.ground);
+                    }
                 }
             }
         }
@@ -1479,7 +1485,8 @@ public final class TikTokSettingsM3 {
             if (child.getTag(SettingsRow.TAG) != null) continue;
             int h = child.getHeight();
             int w = child.getWidth();
-            if (h > 0 && h <= Math.round(3f * unit) && w > Math.round(100f * unit)) {
+            if (h > 0 && h <= Math.round(12f * unit) && w > Math.round(100f * unit)
+                    && (!(child instanceof ViewGroup) || ((ViewGroup) child).getChildCount() == 0)) {
                 kind[i] = 3;
             } else if (isMenuRowItem(child, unit, inDrawer)) {
                 kind[i] = 1;
@@ -1489,6 +1496,11 @@ public final class TikTokSettingsM3 {
             }
         }
         if (rowCount < 1) return null;
+
+        // Remove RecyclerView/PowerList ItemDecorations (outer card borders & separator lines) behind modular cards
+        if (isRecycler && !inDrawer) {
+            clearRecyclerItemDecorations(group);
+        }
 
         // Clear flat rounded card background on the section container (and wrapper parents) so modular rows don't sit inside a second card frame
         if (!inDrawer && !FrutigerAero.isEnabled()) {
@@ -1620,16 +1632,29 @@ public final class TikTokSettingsM3 {
         return false;
     }
 
+    private static void clearRecyclerItemDecorations(ViewGroup rv) {
+        try {
+            Method countM = rv.getClass().getMethod("getItemDecorationCount");
+            Method removeM = rv.getClass().getMethod("removeItemDecorationAt", int.class);
+            int n = (Integer) countM.invoke(rv);
+            for (int i = n - 1; i >= 0; i--) {
+                removeM.invoke(rv, i);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static boolean isSectionHeaderItem(View view, float unit) {
         int h = view.getHeight();
-        if (h <= 0 || h > Math.round(48f * unit)) return false;
+        if (h <= 0 || h > Math.round(60f * unit)) return false;
         if (view instanceof TextView) {
             CharSequence cs = ((TextView) view).getText();
             return cs != null && cs.length() > 0;
         }
         if (view instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) view;
-            if (findLeadingIcon(vg, unit, 0) != null || hasSwitchInside(vg, unit, 0)) return false;
+            if (findLeadingIcon(vg, unit, 0) != null || hasSwitchInside(vg, unit, 0)
+                    || hasTrailingChevron(vg, unit, 0)) return false;
             return !firstLabelText(vg, 0).isEmpty();
         }
         return false;
@@ -1720,34 +1745,19 @@ public final class TikTokSettingsM3 {
             row.setTag(ROW_TAG, sig);
             ModularRowDrawable content = new ModularRowDrawable(r.container, topR, botR, hInset, vInset);
             ModularRowDrawable mask = new ModularRowDrawable(0xFFFFFFFF, topR, botR, hInset, vInset);
-            int rippleCol = (r.primary & 0x00FFFFFF) | 0x2E000000;
+            int rippleCol = (r.primary & 0x00FFFFFF) | 0x36000000;
             row.setBackgroundTintList(null);
             row.setBackground(new ClippedModularRipple(ColorStateList.valueOf(rippleCol), content, mask));
             if (Build.VERSION.SDK_INT >= 23 && !(row.getForeground() instanceof M3SwitchOverlayDrawable)) {
                 row.setForeground(null);
             }
-            // Clear opaque flat/ripple background on immediate wrapper children so the rounded modular card + ripple are clean
-            if (row instanceof ViewGroup) {
-                ViewGroup rg = (ViewGroup) row;
-                for (int i = 0; i < rg.getChildCount(); i++) {
-                    View inner = rg.getChildAt(i);
-                    Drawable ibg = inner.getBackground();
-                    if (ibg != null && !(ibg instanceof IconBadgeDrawable) && !(ibg instanceof ModularRowDrawable)) {
-                        if (ibg instanceof ColorDrawable || ibg instanceof RippleDrawable
-                                || ibg instanceof android.graphics.drawable.StateListDrawable
-                                || ibg instanceof GradientDrawable) {
-                            if (inner.getWidth() >= row.getWidth() * 0.7f) {
-                                inner.setBackgroundTintList(null);
-                                inner.setBackgroundColor(Color.TRANSPARENT);
-                            }
-                        }
-                    }
-                    if (Build.VERSION.SDK_INT >= 23 && inner.getForeground() != null
-                            && !(inner.getForeground() instanceof M3SwitchOverlayDrawable)) {
-                        inner.setForeground(null);
-                    }
-                }
+        }
+        if (row instanceof ViewGroup) {
+            ViewGroup rg = (ViewGroup) row;
+            if (!rg.addStatesFromChildren()) {
+                rg.setAddStatesFromChildren(true);
             }
+            clearInnerRowPressHighlights(rg, row.getWidth(), 0);
         }
 
         // Style leading icon with a roomy 38dp pastel badge + deep dark saturated icon
@@ -1761,6 +1771,38 @@ public final class TikTokSettingsM3 {
                 centerChildVertically(leading);
             }
             centerRowLabels(rowGroup, leading);
+        }
+    }
+
+    private static void clearInnerRowPressHighlights(ViewGroup parent, int rowWidth, int depth) {
+        if (parent == null || depth > 3) return;
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View inner = parent.getChildAt(i);
+            if (inner instanceof ImageView || inner instanceof TextView || inner instanceof Checkable) {
+                continue;
+            }
+            if (rowWidth <= 0 || inner.getWidth() >= rowWidth * 0.55f) {
+                Drawable ibg = inner.getBackground();
+                if (ibg != null && !(ibg instanceof IconBadgeDrawable) && !(ibg instanceof ModularRowDrawable)
+                        && !(ibg instanceof ClippedModularRipple)) {
+                    boolean alreadyTransparent = ibg instanceof ColorDrawable
+                            && Color.alpha(((ColorDrawable) ibg).getColor()) == 0;
+                    if (!alreadyTransparent) {
+                        inner.setBackgroundTintList(null);
+                        inner.setBackgroundColor(Color.TRANSPARENT);
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= 23 && inner.getForeground() != null
+                        && !(inner.getForeground() instanceof M3SwitchOverlayDrawable)) {
+                    inner.setForeground(null);
+                }
+                if (inner.isDuplicateParentStateEnabled()) {
+                    inner.setDuplicateParentStateEnabled(false);
+                }
+            }
+            if (inner instanceof ViewGroup) {
+                clearInnerRowPressHighlights((ViewGroup) inner, rowWidth, depth + 1);
+            }
         }
     }
 
@@ -2284,6 +2326,17 @@ public final class TikTokSettingsM3 {
         if (!isEnabled()) return orig;
         try {
             return toComposeColor(currentRoles().container);
+        } catch (Throwable ignored) {
+            return orig;
+        }
+    }
+
+    /** Monet primary press overlay (alpha 0x36) for Compose Tux press indication (LX/0LWG). */
+    public static long composePressColor(long orig) {
+        if (!isEnabled()) return orig;
+        try {
+            ProfileM3.Roles r = currentRoles();
+            return toComposeColor((r.primary & 0x00FFFFFF) | 0x36000000);
         } catch (Throwable ignored) {
             return orig;
         }
