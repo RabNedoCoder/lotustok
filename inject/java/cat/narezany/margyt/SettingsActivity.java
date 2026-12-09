@@ -3539,7 +3539,7 @@ public class SettingsActivity extends Activity {
         go.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         go.setGravity(Gravity.CENTER);
         go.setPadding(dp(16), 0, dp(16), 0);
-        go.setBackground(Expressive.tile(this, accentTonal(), (Accent.colour() & 0xFFFFFF) | 0x33000000,
+        go.setBackground(Expressive.tile(this, accentTonal(), ((Monet.available() ? ProfileM3.rolesFor(skin.page).primary : Accent.colour()) & 0xFFFFFF) | 0x2E000000,
                 dp(20), dp(20), dp(10)));
         go.setOnClickListener(v -> {
             if (flagQuery.length() > 0) input.setText("");
@@ -4247,7 +4247,8 @@ public class SettingsActivity extends Activity {
      * with large outer corners, small inner ones and a thin gap between them.
      */
     private LinearLayout card() {
-        return new Expressive.Group(this, skin.card, (Accent.colour() & 0xFFFFFF) | 0x33000000);
+        int rip = Monet.available() ? ProfileM3.rolesFor(skin.page).primary : Accent.colour();
+        return new Expressive.Group(this, skin.card, (rip & 0xFFFFFF) | 0x2E000000);
     }
 
     /** A lone row is a one-tile list, so it looks like every other group. */

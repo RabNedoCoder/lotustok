@@ -3,6 +3,7 @@ package cat.narezany.margyt;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -15,6 +16,7 @@ import android.graphics.RectF;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.Gravity;
@@ -278,16 +280,27 @@ public final class TikTokSettingsM3 {
      * Detects whether a generic host Activity is currently displaying a TikTok settings/preferences
      * screen (switches or TuxTextCell-like rows, no large avatar/media feed list).
      */
+    private static boolean isRecyclerView(View v) {
+        if (v == null) return false;
+        for (Class<?> c = v.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            String n = c.getName();
+            if (n.endsWith(".RecyclerView") || n.contains("PowerList")) return true;
+        }
+        return false;
+    }
+
     private static boolean looksLikeSettingsScreen(ViewGroup root, float unit) {
         int[] stats = new int[4]; // [0]=switches, [1]=settingsRows, [2]=largeAvatarOrMedia, [3]=editOrSurface
         scanSettingsScreenSignals(root, unit, 0, stats);
-        if (stats[2] >= 2 || stats[3] >= 1) return false;
-        return stats[0] >= 1 || stats[1] >= 2;
+        if (stats[3] >= 1) return false;
+        if (stats[0] >= 1) return stats[2] < 4;
+        if (stats[2] >= 2) return false;
+        return stats[1] >= 2;
     }
 
     private static void scanSettingsScreenSignals(View v, float unit, int depth, int[] stats) {
         if (v == null || depth > 18 || v.getVisibility() != View.VISIBLE) return;
-        if (stats[2] >= 2 || stats[3] >= 1) return;
+        if (stats[2] >= 4 || stats[3] >= 1) return;
         if (v instanceof android.view.SurfaceView || v instanceof android.view.TextureView) {
             stats[3]++;
             return;
@@ -306,8 +319,7 @@ public final class TikTokSettingsM3 {
         }
         if (v instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) v;
-            String cn = vg.getClass().getName().toLowerCase(Locale.US);
-            boolean isRecycler = cn.contains("recyclerview");
+            boolean isRecycler = isRecyclerView(vg);
             boolean isLinear = vg instanceof LinearLayout
                     && ((LinearLayout) vg).getOrientation() == LinearLayout.VERTICAL;
             if (isRecycler || isLinear) {
@@ -896,7 +908,7 @@ public final class TikTokSettingsM3 {
                 row.setBackgroundTintList(null);
                 row.setBackgroundColor(Color.TRANSPARENT);
                 row.setForeground(new M3SheetRowDrawable(
-                        sig, r.container, r.ink, radii, iconDr, labelText.toString(), hasNext, unit, scaledDensity));
+                        sig, r.container, r.ink, r.primary, radii, iconDr, labelText.toString(), hasNext, unit, scaledDensity));
             }
         } catch (Throwable ignored) {
         }
@@ -912,10 +924,12 @@ public final class TikTokSettingsM3 {
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.text.TextPaint textPaint = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final Paint dividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pressPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path clipPath = new Path();
         private final RectF boundsF = new RectF();
+        private boolean pressed;
 
-        M3SheetRowDrawable(int sig, int fillCol, int inkCol, float[] radii, Drawable iconDr,
+        M3SheetRowDrawable(int sig, int fillCol, int inkCol, int primaryCol, float[] radii, Drawable iconDr,
                            String text, boolean drawDivider, float unit, float scaledDensity) {
             this.sig = sig;
             this.radii = radii;
@@ -925,6 +939,8 @@ public final class TikTokSettingsM3 {
             this.unit = unit;
             fillPaint.setColor(fillCol);
             fillPaint.setStyle(Paint.Style.FILL);
+            pressPaint.setColor((primaryCol & 0x00FFFFFF) | 0x2E000000);
+            pressPaint.setStyle(Paint.Style.FILL);
             textPaint.setColor(inkCol);
             textPaint.setTextSize(15.5f * scaledDensity);
             textPaint.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 500, false));
@@ -942,6 +958,9 @@ public final class TikTokSettingsM3 {
             clipPath.rewind();
             clipPath.addRoundRect(boundsF, radii, Path.Direction.CW);
             canvas.drawPath(clipPath, fillPaint);
+            if (pressed) {
+                canvas.drawPath(clipPath, pressPaint);
+            }
 
             float textLeft;
             if (iconDr != null) {
@@ -970,9 +989,31 @@ public final class TikTokSettingsM3 {
             }
         }
 
+        @Override
+        public boolean isStateful() {
+            return true;
+        }
+
+        @Override
+        protected boolean onStateChange(int[] state) {
+            boolean now = false;
+            if (state != null) {
+                for (int st : state) {
+                    if (st == android.R.attr.state_pressed) {
+                        now = true;
+                        break;
+                    }
+                }
+            }
+            if (now == pressed) return false;
+            pressed = now;
+            invalidateSelf();
+            return true;
+        }
+
         @Override public void setAlpha(int alpha) {}
         @Override public void setColorFilter(ColorFilter cf) {}
-        @Override public int getOpacity() { return PixelFormat.OPAQUE; }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     private static void collectActionRows(View v, float unit, int screenW, int shareRowY, int depth, List<ViewGroup> out) {
@@ -1011,6 +1052,9 @@ public final class TikTokSettingsM3 {
     }
 
     private static boolean isSimpleSheetActionRow(ViewGroup row, float unit) {
+        if (!row.isClickable() && !containsInteractiveControl(row, unit, 0) && findRowIcon(row, unit, 0) == null) {
+            return false;
+        }
         List<TextView> texts = new ArrayList<>();
         collectVisibleTextViews(row, texts, 0);
         if (texts.size() != 1) return false;
@@ -1422,8 +1466,7 @@ public final class TikTokSettingsM3 {
     private static int[] styleListContainerIfApplicable(ViewGroup group, ProfileM3.Roles r, float unit, boolean inDrawer) {
         int count = group.getChildCount();
         if (count < 1) return null;
-        String cls = group.getClass().getName().toLowerCase(Locale.US);
-        boolean isRecycler = cls.contains("recyclerview");
+        boolean isRecycler = isRecyclerView(group);
         boolean isLinear = group instanceof android.widget.LinearLayout
                 && ((android.widget.LinearLayout) group).getOrientation() == android.widget.LinearLayout.VERTICAL;
         if (!isRecycler && !isLinear) return null;
@@ -1447,21 +1490,25 @@ public final class TikTokSettingsM3 {
         }
         if (rowCount < 1) return null;
 
-        // Clear flat rounded card background on the section container (and immediate wrapper) so modular rows don't sit inside a second card frame
+        // Clear flat rounded card background on the section container (and wrapper parents) so modular rows don't sit inside a second card frame
         if (!inDrawer && !FrutigerAero.isEnabled()) {
             Drawable gbg = group.getBackground();
-            if (gbg != null && !(gbg instanceof ModularRowDrawable)) {
+            if (gbg != null && !(gbg instanceof ModularRowDrawable) && !(gbg instanceof RippleDrawable)) {
                 group.setBackgroundTintList(null);
                 group.setBackgroundColor(Color.TRANSPARENT);
             }
-            if (group.getParent() instanceof ViewGroup) {
-                ViewGroup pg = (ViewGroup) group.getParent();
-                if (pg.getChildCount() == 1 && pg.getBackground() != null
+            Object pObj = group.getParent();
+            int screenH = group.getResources().getDisplayMetrics().heightPixels;
+            for (int up = 0; up < 2 && pObj instanceof ViewGroup; up++) {
+                ViewGroup pg = (ViewGroup) pObj;
+                if (pg.getChildCount() <= 2 && pg.getBackground() != null
                         && !(pg.getBackground() instanceof ModularRowDrawable)
-                        && pg.getHeight() < pg.getResources().getDisplayMetrics().heightPixels * 0.85f) {
+                        && !(pg.getBackground() instanceof RippleDrawable)
+                        && pg.getHeight() > 0 && pg.getHeight() < screenH * 0.88f) {
                     pg.setBackgroundTintList(null);
                     pg.setBackgroundColor(Color.TRANSPARENT);
                 }
+                pObj = pg.getParent();
             }
         }
 
@@ -1667,16 +1714,38 @@ public final class TikTokSettingsM3 {
         int hInset = Math.round(10f * unit);
         int vInset = Math.round(1.5f * unit);
 
-        int sig = (r.container ^ (first ? 1 : 0) ^ (last ? 2 : 0) ^ (FrutigerAero.isEnabled() ? 4 : 0));
+        int sig = (r.container ^ (r.ink * 7) ^ (first ? 1 : 0) ^ (last ? 2 : 0) ^ (FrutigerAero.isEnabled() ? 4 : 0));
         Object prevTag = row.getTag(ROW_TAG);
         if (!(prevTag instanceof Integer) || ((Integer) prevTag) != sig) {
             row.setTag(ROW_TAG, sig);
-            row.setBackground(new ModularRowDrawable(r.container, topR, botR, hInset, vInset));
-            // Clear opaque flat background on immediate single-child wrapper so the modular card is visible
-            if (row instanceof ViewGroup && ((ViewGroup) row).getChildCount() == 1) {
-                View inner = ((ViewGroup) row).getChildAt(0);
-                if (inner.getBackground() instanceof ColorDrawable) {
-                    inner.setBackgroundColor(Color.TRANSPARENT);
+            ModularRowDrawable content = new ModularRowDrawable(r.container, topR, botR, hInset, vInset);
+            ModularRowDrawable mask = new ModularRowDrawable(0xFFFFFFFF, topR, botR, hInset, vInset);
+            int rippleCol = (r.primary & 0x00FFFFFF) | 0x2E000000;
+            row.setBackgroundTintList(null);
+            row.setBackground(new ClippedModularRipple(ColorStateList.valueOf(rippleCol), content, mask));
+            if (Build.VERSION.SDK_INT >= 23 && !(row.getForeground() instanceof M3SwitchOverlayDrawable)) {
+                row.setForeground(null);
+            }
+            // Clear opaque flat/ripple background on immediate wrapper children so the rounded modular card + ripple are clean
+            if (row instanceof ViewGroup) {
+                ViewGroup rg = (ViewGroup) row;
+                for (int i = 0; i < rg.getChildCount(); i++) {
+                    View inner = rg.getChildAt(i);
+                    Drawable ibg = inner.getBackground();
+                    if (ibg != null && !(ibg instanceof IconBadgeDrawable) && !(ibg instanceof ModularRowDrawable)) {
+                        if (ibg instanceof ColorDrawable || ibg instanceof RippleDrawable
+                                || ibg instanceof android.graphics.drawable.StateListDrawable
+                                || ibg instanceof GradientDrawable) {
+                            if (inner.getWidth() >= row.getWidth() * 0.7f) {
+                                inner.setBackgroundTintList(null);
+                                inner.setBackgroundColor(Color.TRANSPARENT);
+                            }
+                        }
+                    }
+                    if (Build.VERSION.SDK_INT >= 23 && inner.getForeground() != null
+                            && !(inner.getForeground() instanceof M3SwitchOverlayDrawable)) {
+                        inner.setForeground(null);
+                    }
                 }
             }
         }
@@ -1885,20 +1954,30 @@ public final class TikTokSettingsM3 {
     }
 
     private static View findLeadingIcon(ViewGroup row, float unit, int depth) {
+        int[] rowLoc = new int[2];
+        row.getLocationOnScreen(rowLoc);
+        int maxScreenX = rowLoc[0] + Math.min(Math.round(64f * unit), row.getWidth() / 3);
+        return findLeadingIconAt(row, unit, maxScreenX, 0);
+    }
+
+    private static View findLeadingIconAt(ViewGroup g, float unit, int maxScreenX, int depth) {
         if (depth > 4) return null;
-        int maxLeft = Math.round(64f * unit);
         int maxSize = Math.round(46f * unit);
         int minSize = Math.round(14f * unit);
-        for (int i = 0; i < row.getChildCount(); i++) {
-            View c = row.getChildAt(i);
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
             if (c.getVisibility() != View.VISIBLE) continue;
             if (c instanceof ImageView) {
                 int w = c.getWidth(), h = c.getHeight();
-                if (w >= minSize && h >= minSize && w <= maxSize && h <= maxSize && c.getLeft() <= maxLeft) {
-                    return c;
+                if (w >= minSize && h >= minSize && w <= maxSize && h <= maxSize) {
+                    int[] loc = new int[2];
+                    c.getLocationOnScreen(loc);
+                    if (loc[0] <= maxScreenX) {
+                        return c;
+                    }
                 }
             } else if (c instanceof ViewGroup) {
-                View found = findLeadingIcon((ViewGroup) c, unit, depth + 1);
+                View found = findLeadingIconAt((ViewGroup) c, unit, maxScreenX, depth + 1);
                 if (found != null) return found;
             }
         }
@@ -1973,23 +2052,49 @@ public final class TikTokSettingsM3 {
             paint.setColor(colour);
         }
 
+        Path currentPath(Rect b) {
+            box.set(b.left + hInset, b.top + vInset, b.right - hInset, b.bottom - vInset);
+            path.rewind();
+            if (box.width() > 0 && box.height() > 0) {
+                path.addRoundRect(box, radii, Path.Direction.CW);
+            }
+            return path;
+        }
+
         @Override
         public void draw(Canvas canvas) {
             Rect b = getBounds();
             if (b.isEmpty()) return;
-            box.set(b.left + hInset, b.top + vInset, b.right - hInset, b.bottom - vInset);
+            Path p = currentPath(b);
             if (box.width() <= 0 || box.height() <= 0) return;
-            path.rewind();
-            path.addRoundRect(box, radii, Path.Direction.CW);
-            canvas.drawPath(path, paint);
+            canvas.drawPath(p, paint);
             if (FrutigerAero.isEnabled()) {
-                FrutigerAero.drawTileGlassOverlay(canvas, path, box, colour);
+                FrutigerAero.drawTileGlassOverlay(canvas, p, box, colour);
             }
         }
 
         @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
         @Override public void setColorFilter(ColorFilter cf) { paint.setColorFilter(cf); }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    private static final class ClippedModularRipple extends RippleDrawable {
+        private final ModularRowDrawable content;
+
+        ClippedModularRipple(ColorStateList color, ModularRowDrawable content, Drawable mask) {
+            super(color, content, mask);
+            this.content = content;
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.isEmpty()) return;
+            int save = canvas.save();
+            canvas.clipPath(content.currentPath(b));
+            super.draw(canvas);
+            canvas.restoreToCount(save);
+        }
     }
 
     private static final class IconBadgeDrawable extends Drawable {

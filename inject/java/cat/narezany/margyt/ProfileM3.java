@@ -544,7 +544,7 @@ final class ProfileM3 {
                 boolean ours = v.getTag(ICON) != null;
                 if (!ours && !(v.getBackground() instanceof android.graphics.drawable.InsetDrawable)) continue;
                 v.setTag(ICON, Boolean.TRUE);
-                if (!(v.getBackground() instanceof RippleDrawable)) v.setBackground(ripple(r.ink, null, true));
+                if (!(v.getBackground() instanceof RippleDrawable)) v.setBackground(ripple(r.primary, null, true));
                 size(v, dp(unit, 48f), dp(unit, 48f));
                 pad(v, dp(unit, 12f), dp(unit, 12f), dp(unit, 12f), dp(unit, 12f));
                 tint(v, r.variant);
