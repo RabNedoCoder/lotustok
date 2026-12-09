@@ -962,6 +962,11 @@ public final class ChatM3 {
     // Exact message bubble Views captured directly from IMMessageBubbleUtils.setBackground bytecode hook
     private static final java.util.WeakHashMap<View, Boolean> BUBBLES = new java.util.WeakHashMap<>();
 
+    /** Called from bytecode-hooked IMMessageBubbleUtils.LIZIZ to disable TikTok's AGSL purple-blue RuntimeShader. */
+    public static boolean ownsBubbles() {
+        return isEnabled() || Themes.isEnabled() || TikTokSettingsM3.isEnabled();
+    }
+
     /** Called directly from bytecode-hooked IMMessageBubbleUtils right after setBackground(). */
     public static void onBubbleView(final View bubble) {
         if (bubble == null) return;
@@ -1112,8 +1117,12 @@ public final class ChatM3 {
             View bubble = list.get(cur);
             boolean isIn = incoming[cur];
 
-            // Only recolor text bubbles (leave pure photo/video/sticker bubbles intact)
-            if (!hasAnyText(bubble, 0)) continue;
+            // IMMessageBubbleUtils puts the background on a leaf View sibling inside InterceptingConstraintLayout!
+            // So check text in `bubble` OR its parent container (while still skipping pure photo/video/sticker items).
+            View textScope = hasAnyText(bubble, 0) ? bubble
+                    : (bubble.getParent() instanceof View && hasAnyText((View) bubble.getParent(), 0)
+                            ? (View) bubble.getParent() : null);
+            if (textScope == null) continue;
 
             boolean samePrev = false;
             if (idx > 0) {
@@ -1156,9 +1165,12 @@ public final class ChatM3 {
                 bubble.setTag(BUBBLE_TAG, Integer.valueOf(key));
                 bubble.setTag(BUBBLE_BG_TAG, bg);
                 bubble.setBackgroundTintList(null);
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    try { bubble.setRenderEffect(null); } catch (Throwable ignored) {}
+                }
                 bubble.setBackground(bg);
             }
-            tintBubbleTexts(bubble, inkCol, unit, 0);
+            tintBubbleTexts(textScope, inkCol, unit, 0);
         }
     }
 
@@ -1181,10 +1193,12 @@ public final class ChatM3 {
         if (v == null || depth > 5 || v.getVisibility() != View.VISIBLE) return;
         if (v instanceof TextView) {
             TextView tv = (TextView) v;
+            CharSequence cs = tv.getText();
+            if (cs != null && cs.toString().trim().matches("^\\d{1,2}:\\d{2}(:\\d{2})?$")) return;
             float sp = tv.getTextSize() / unit;
-            int target = sp <= 12.5f ? ((ink & 0x00FFFFFF) | 0xB8000000) : ink;
-            if (tv.getCurrentTextColor() != target) {
-                tv.setTextColor(target);
+            if (sp < 13.0f) return;
+            if (tv.getCurrentTextColor() != ink) {
+                tv.setTextColor(ink);
             }
             return;
         }
