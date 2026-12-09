@@ -154,6 +154,24 @@ public final class ChatM3 {
         }
     }
 
+    private static void centerVertically(View view) {
+        if (view == null) return;
+        ViewGroup.LayoutParams lp = view.getLayoutParams();
+        if (lp instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) lp;
+            if (llp.gravity != Gravity.CENTER_VERTICAL) {
+                llp.gravity = Gravity.CENTER_VERTICAL;
+                view.setLayoutParams(llp);
+            }
+        } else if (lp instanceof android.widget.FrameLayout.LayoutParams) {
+            android.widget.FrameLayout.LayoutParams flp = (android.widget.FrameLayout.LayoutParams) lp;
+            if ((flp.gravity & Gravity.VERTICAL_GRAVITY_MASK) != Gravity.CENTER_VERTICAL) {
+                flp.gravity = (flp.gravity & ~Gravity.VERTICAL_GRAVITY_MASK) | Gravity.CENTER_VERTICAL;
+                view.setLayoutParams(flp);
+            }
+        }
+    }
+
     private static void pad(View view, int left, int top, int right, int bottom) {
         if (view.getPaddingLeft() != left || view.getPaddingTop() != top
                 || view.getPaddingRight() != right || view.getPaddingBottom() != bottom) {
@@ -441,23 +459,31 @@ public final class ChatM3 {
             ViewGroup oldBar = old;
             oldBar.setVisibility(View.GONE);
         }
-        pad(bar, dp(unit, 8f), 0, dp(unit, 12f), 0);
+        pad(bar, dp(unit, 12f), 0, dp(unit, 12f), 0);
         size(bar, ViewGroup.LayoutParams.MATCH_PARENT, dp(unit, 80f));
 
-        // the way back: a disc of 48dp on the container, the arrow on it
+        // the way back: a disc of 48dp on the container, the arrow centered inside it
         if (back != null) {
             size(back, dp(unit, 48f), dp(unit, 48f));
+            pad(back, 0, 0, 0, 0);
+            if (back instanceof LinearLayout) ((LinearLayout) back).setGravity(Gravity.CENTER);
             dress(back, r.container, fill(r.container, corners(unit, 24f, 24f, 24f, 24f)));
             View arrow = back instanceof ViewGroup && ((ViewGroup) back).getChildCount() > 0 ? ((ViewGroup) back).getChildAt(0) : null;
             if (arrow instanceof ViewGroup) {
                 pad(arrow, 0, 0, 0, 0);
+                margins(arrow, 0, 0, 0, 0);
+                if (arrow instanceof LinearLayout) ((LinearLayout) arrow).setGravity(Gravity.CENTER);
                 ((ViewGroup) arrow).setClipChildren(false);
                 if (((ViewGroup) arrow).getChildCount() > 0) {
                     View icon = ((ViewGroup) arrow).getChildAt(0);
+                    pad(icon, 0, 0, 0, 0);
+                    margins(icon, 0, 0, 0, 0);
                     ViewGroup.LayoutParams ilp = icon.getLayoutParams();
-                    if (ilp instanceof android.widget.FrameLayout.LayoutParams
-                            && ((android.widget.FrameLayout.LayoutParams) ilp).gravity != Gravity.CENTER) {
+                    if (ilp instanceof android.widget.FrameLayout.LayoutParams) {
                         ((android.widget.FrameLayout.LayoutParams) ilp).gravity = Gravity.CENTER;
+                        icon.setLayoutParams(ilp);
+                    } else if (ilp instanceof LinearLayout.LayoutParams) {
+                        ((LinearLayout.LayoutParams) ilp).gravity = Gravity.CENTER;
                         icon.setLayoutParams(ilp);
                     }
                     tint(icon, r.ink);
@@ -847,10 +873,20 @@ public final class ChatM3 {
         View mic = zone.findViewById(id(chat, "lfm"));
         View edit = zone.findViewById(id(chat, "lf_"));
 
-        // the camera: 48dp, a disc, the secondary container
+        EditText typedNow = edit instanceof ViewGroup && ((ViewGroup) edit).getChildCount() > 0
+                && ((ViewGroup) edit).getChildAt(0) instanceof EditText ? (EditText) ((ViewGroup) edit).getChildAt(0) : null;
+        boolean hasTextNow = typedNow != null && typedNow.getText().length() > 0;
+        boolean cameraVisible = camera != null && camera.getVisibility() == View.VISIBLE && !hasTextNow;
+        // the camera: 48dp disc when visible; collapse cameraBox completely when hidden so no empty gap stays on the left
         if (cameraBox != null) {
-            size(cameraBox, dp(unit, 48f), dp(unit, 48f));
-            margins(cameraBox, dp(unit, 12f), 0, 0, dp(unit, 2f));
+            if (cameraVisible) {
+                if (cameraBox.getVisibility() != View.VISIBLE) cameraBox.setVisibility(View.VISIBLE);
+                size(cameraBox, dp(unit, 48f), dp(unit, 48f));
+                margins(cameraBox, dp(unit, 12f), 0, 0, dp(unit, 2f));
+            } else {
+                gone(cameraBox);
+                margins(cameraBox, 0, 0, 0, 0);
+            }
         }
         if (camera != null) {
             size(camera, dp(unit, 48f), dp(unit, 48f));
@@ -869,7 +905,7 @@ public final class ChatM3 {
                 lp.height = dp(unit, 48f);
                 field.setLayoutParams(lp);
             }
-            margins(field, dp(unit, 8f), 0, dp(unit, 8f), dp(unit, 2f));
+            margins(field, dp(unit, cameraVisible ? 8f : 12f), 0, dp(unit, 12f), dp(unit, 2f));
             FieldBack back;
             if (field.getBackground() instanceof FieldBack) {
                 back = (FieldBack) field.getBackground();
@@ -928,14 +964,15 @@ public final class ChatM3 {
             EditText typed = edit instanceof ViewGroup && ((ViewGroup) edit).getChildCount() > 0
                     && ((ViewGroup) edit).getChildAt(0) instanceof EditText ? (EditText) ((ViewGroup) edit).getChildAt(0) : null;
             boolean hasText = typed != null && typed.getText().length() > 0;
-            int btnSide = dp(unit, 40f);
+            int btnSide = dp(unit, 42f);
             size(mic, btnSide, btnSide);
-            margins(mic, dp(unit, 6f), 0, dp(unit, 4f), 0);
+            margins(mic, dp(unit, 4f), 0, dp(unit, 2f), 0);
+            centerVertically(mic);
             int btnBg = hasText ? android.graphics.Color.TRANSPARENT : r.high;
-            int btnInk = hasText ? r.variant : r.ink;
+            int btnInk = hasText ? r.ink : r.ink;
             Drawable micLook = hasText
                     ? pressed(btnInk, new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-                    : pressed(btnInk, fill(btnBg, corners(unit, 20f, 20f, 20f, 20f)));
+                    : pressed(btnInk, fill(btnBg, corners(unit, 21f, 21f, 21f, 21f)));
             dress(mic, btnBg ^ (hasText ? 17 : 19), micLook);
             for (View one : new View[]{find(mic, "cvv")}) {
                 if (one != null) size(one, btnSide, btnSide);
@@ -944,7 +981,7 @@ public final class ChatM3 {
                 for (int i = 0; i < ((ViewGroup) mic).getChildCount(); i++) {
                     View part = ((ViewGroup) mic).getChildAt(i);
                     size(part, btnSide, btnSide);
-                    tintAllSized(part, btnInk, btnSide, dp(unit, 10f));
+                    tintAllSized(part, btnInk, btnSide, dp(unit, 8f));
                 }
             }
         }
@@ -1303,7 +1340,8 @@ public final class ChatM3 {
 
         int sendSide = dp(unit, 38f);
         size(sendBtn, sendSide, sendSide);
-        margins(sendBtn, dp(unit, 4f), 0, dp(unit, 5f), 0);
+        margins(sendBtn, dp(unit, 2f), 0, dp(unit, 5f), 0);
+        centerVertically(sendBtn);
         int key = r.primary ^ (r.onPrimary * 31) ^ (FrutigerAero.isEnabled() ? 7 : 0);
         if (!Integer.valueOf(key).equals(sendBtn.getTag(SEND_TAG))) {
             sendBtn.setTag(SEND_TAG, Integer.valueOf(key));

@@ -1711,6 +1711,129 @@ def rewrite_settings_row(root: str, dex: Optional[bytes] = None) -> Dict[str, in
     return counts
 
 
+
+SETTINGS_M3_CLASS = "Lcat/narezany/margyt/TikTokSettingsM3;"
+SETTINGS_M3_LABEL = "native compose settings m3"
+SETTINGS_CELL_BODY = "LX/0LNL;"
+SETTINGS_CELL_HOST = "LX/0LNX;"
+
+
+def rewrite_compose_settings_m3(root: str, dex: Optional[bytes] = None) -> Dict[str, int]:
+    """Upgrade TikTok's Jetpack Compose Settings screen (SettingContainerActivity) to MD3 Expressive:
+    - 22dp outer / 6dp inner segmented card corners + 1.5dp outer vertical gap (3dp between rows)
+    - Monet surfaceContainer card background
+    - 38dp pastel circular icon badges with deep dark icon ink
+    - Monet primary section headers
+    """
+    counts: Dict[str, int] = {}
+    if dex is None or defines(dex, SETTINGS_CELL_BODY):
+        path = _class_file(root, SETTINGS_CELL_BODY)
+        if path:
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+            patched = 0
+            # 1) MD3 Expressive segmented corners (22dp outer / 6dp inner)
+            corner_target = "    invoke-static {v8, v8, v7, v7, v0}, LX/0LT6;->LIZIZ(FFFFLX/0Lx7;)LX/0LWG;\n"
+            if "composeCornerDp(F)F" in text:
+                patched += 1
+            elif text.count(corner_target) == 1:
+                text = text.replace(
+                    corner_target,
+                    "    invoke-static {v8}, %s->composeCornerDp(F)F\n\n"
+                    "    move-result v8\n\n"
+                    "    invoke-static {v7}, %s->composeCornerDp(F)F\n\n"
+                    "    move-result v7\n\n" % (SETTINGS_M3_CLASS, SETTINGS_M3_CLASS)
+                    + corner_target,
+                    1,
+                )
+                patched += 1
+
+            # 2) Monet surfaceContainer card color + 1.5dp outer vertical gap before background()
+            if "composeCardOuterModifier(" in text:
+                patched += 1
+            else:
+                m_color = re.search(
+                    r"    invoke-interface \{v4, v0\}, LX/0LNO;->LJIIJJI\(LX/0Lx7;\)J\n(?:[ \t]*\n|[ \t]*\.line \d+\n)*    move-result-wide v4\n",
+                    text,
+                )
+                m_outer = re.search(
+                    r"    move-object/from16 v6, v17\n(?:[ \t]*\n|[ \t]*\.line \d+\n)*    invoke-static \{v6, v4, v5, v7\}, LX/0LEP;->LIZIZ\(LX/0M8X;JLX/0LVX;\)LX/0M8X;\n",
+                    text,
+                )
+                if m_color and m_outer:
+                    text = text.replace(
+                        m_color.group(0),
+                        m_color.group(0)
+                        + "\n    invoke-static {v4, v5}, %s->composeCardColor(J)J\n\n"
+                        "    move-result-wide v4\n" % SETTINGS_M3_CLASS,
+                        1,
+                    )
+                    m_outer = re.search(
+                        r"    move-object/from16 v6, v17\n((?:[ \t]*\n|[ \t]*\.line \d+\n)*    invoke-static \{v6, v4, v5, v7\}, LX/0LEP;->LIZIZ\(LX/0M8X;JLX/0LVX;\)LX/0M8X;\n)",
+                        text,
+                    )
+                    if m_outer:
+                        text = text.replace(
+                            m_outer.group(0),
+                            "    invoke-static/range {v17 .. v17}, %s->composeCardOuterModifier(Ljava/lang/Object;)Ljava/lang/Object;\n\n"
+                            "    move-result-object v6\n\n"
+                            "    check-cast v6, LX/0M8X;\n" % SETTINGS_M3_CLASS
+                            + m_outer.group(1),
+                            1,
+                        )
+                        patched += 1
+
+            # 3) 38dp pastel circular icon badge + deep dark ink
+            icon_target = "    invoke-static/range {v23 .. v30}, LX/0LFJ;->LIZ(LX/0LVq;Ljava/lang/String;LX/0M8X;JLX/0Lx7;II)V\n"
+            if "composeIconModifier(" in text:
+                patched += 1
+            elif text.count(icon_target) == 1:
+                text = text.replace(
+                    icon_target,
+                    "    move-object/from16 v8, v25\n\n"
+                    "    move-object/from16 v11, v43\n\n"
+                    "    invoke-static {v8, v11}, %s->composeIconModifier(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;\n\n"
+                    "    move-result-object v8\n\n"
+                    "    check-cast v8, LX/0M8X;\n\n"
+                    "    move-object/from16 v25, v8\n\n"
+                    "    invoke-static {v11}, %s->composeIconTint(Ljava/lang/Object;)J\n\n"
+                    "    move-result-wide v26\n\n" % (SETTINGS_M3_CLASS, SETTINGS_M3_CLASS)
+                    + icon_target,
+                    1,
+                )
+                patched += 1
+
+            if patched > 0:
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                counts[SETTINGS_M3_LABEL] = counts.get(SETTINGS_M3_LABEL, 0) + patched
+
+    if dex is None or defines(dex, SETTINGS_CELL_HOST):
+        path = _class_file(root, SETTINGS_CELL_HOST)
+        if path:
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+            if "composeHeaderColor(J)J" in text:
+                counts[SETTINGS_M3_LABEL] = counts.get(SETTINGS_M3_LABEL, 0) + 1
+            else:
+                m_hdr = re.search(
+                    r"(    iget-wide v9, v3, LX/1Mc0;->d4:J\n(?:[ \t]*\n|[ \t]*\.line \d+\n)*    :goto_6d\n)",
+                    text,
+                )
+                if m_hdr:
+                    text = text.replace(
+                        m_hdr.group(0),
+                        m_hdr.group(0)
+                        + "\n    invoke-static {v9, v10}, %s->composeHeaderColor(J)J\n\n"
+                        "    move-result-wide v9\n" % SETTINGS_M3_CLASS,
+                        1,
+                    )
+                    with open(path, "w", encoding="utf-8") as handle:
+                        handle.write(text)
+                    counts[SETTINGS_M3_LABEL] = counts.get(SETTINGS_M3_LABEL, 0) + 1
+    return counts
+
+
 def carries_an_anchor(dex: bytes) -> bool:
     return (any(anchor.encode() in dex for anchor, *_rest in ANCHORED_SOURCES)
             or FEED_ITEM_LIST.encode() in dex
@@ -2417,6 +2540,7 @@ def rewrite_everything(root: str, literals: Optional[Dict[str, str]] = None,
     counts.update(rewrite_flag_reader(root, dex))
     counts.update(rewrite_hdr_switch(root, dex))
     counts.update(rewrite_settings_row(root, dex))
+    counts.update(rewrite_compose_settings_m3(root, dex))
     counts.update(rewrite_starts(root, dex))
     counts.update(rewrite_lite_menu(root, dex))
     counts.update(rewrite_lite_drops(root, dex))

@@ -23,11 +23,14 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.Checkable;
 import android.widget.ImageView;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
 import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -553,6 +556,7 @@ public final class TikTokSettingsM3 {
                         || s.contains("автоматическая прокрутка") || s.contains("auto scroll")
                         || s.contains("почему это показано") || s.contains("скачать")
                         || s.contains("лайки и сохранения") || s.contains("упоминания")
+                        || s.contains("активность") || s.contains("комментарии")
                         || s.contains("субтитры и перевод") || s.contains("картинка в картинке")
                         || s.contains("продвижение")) {
                     hits[0]++;
@@ -575,6 +579,11 @@ public final class TikTokSettingsM3 {
 
         // Find the bottom-sheet body container and apply clean Monet ground + 28dp top corners
         ViewGroup sheetBody = findSheetBody(winRoot, screenW, screenH, 0);
+        boolean isTopDropdown = false;
+        if (sheetBody == null) {
+            sheetBody = findTopDropdownBody(winRoot, screenW, screenH, 0);
+            isTopDropdown = sheetBody != null;
+        }
         if (sheetBody == null) sheetBody = winRoot;
 
         int sheetTop = 0;
@@ -583,13 +592,15 @@ public final class TikTokSettingsM3 {
         sheetTop = bodyLoc[1];
 
         if (!FrutigerAero.isEnabled()) {
-            int sig = r.ground ^ (r.container * 31) ^ (r.high * 131);
+            int sig = r.ground ^ (r.container * 31) ^ (r.high * 131) ^ (isTopDropdown ? 99 : 0);
             if (!Integer.valueOf(sig).equals(sheetBody.getTag(SHEET_TAG))) {
                 sheetBody.setTag(SHEET_TAG, sig);
                 GradientDrawable bg = new GradientDrawable();
-                bg.setColor(r.ground);
-                float cr = 28f * unit;
-                bg.setCornerRadii(new float[] {cr, cr, cr, cr, 0f, 0f, 0f, 0f});
+                bg.setColor(isTopDropdown ? r.container : r.ground);
+                float cr = (isTopDropdown ? 20f : 28f) * unit;
+                bg.setCornerRadii(isTopDropdown
+                        ? new float[] {0f, 0f, 0f, 0f, cr, cr, cr, cr}
+                        : new float[] {cr, cr, cr, cr, 0f, 0f, 0f, 0f});
                 sheetBody.setBackground(bg);
             }
         }
@@ -878,6 +889,24 @@ public final class TikTokSettingsM3 {
         return null;
     }
 
+    private static ViewGroup findTopDropdownBody(ViewGroup g, int screenW, int screenH, int depth) {
+        if (g == null || depth > 10) return null;
+        int w = g.getWidth(), h = g.getHeight();
+        int[] loc = new int[2];
+        g.getLocationOnScreen(loc);
+        if (w >= screenW * 0.85f && h >= screenH * 0.14f && h <= screenH * 0.55f && loc[1] < screenH * 0.25f) {
+            if (g.getBackground() != null) return g;
+        }
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (c instanceof ViewGroup && c.getVisibility() == View.VISIBLE) {
+                ViewGroup hit = findTopDropdownBody((ViewGroup) c, screenW, screenH, depth + 1);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
     private static int findTextY(View v, String a, String b, int depth) {
         if (v == null || depth > 22 || v.getVisibility() != View.VISIBLE) return -1;
         if (v instanceof TextView) {
@@ -937,19 +966,18 @@ public final class TikTokSettingsM3 {
         g.getLocationOnScreen(loc);
         int w = g.getWidth(), h = g.getHeight();
 
-        // 1) Fix top action bar circular buttons (above "Поделиться"): replace dark/black icons with light Monet ink on surfaceContainerHigh circles
-        if (loc[1] >= sheetTop && loc[1] + h <= shareRowY + Math.round(24f * unit)) {
-            if (w >= Math.round(36f * unit) && w <= Math.round(68f * unit)
-                    && Math.abs(w - h) <= Math.round(10f * unit)) {
-                ImageView glyph = findOnlyImage(g, 0);
-                if (glyph != null) {
-                    GradientDrawable circle = new GradientDrawable();
-                    circle.setShape(GradientDrawable.OVAL);
-                    circle.setColor(r.high);
-                    g.setBackground(circle);
-                    tintGlyph(glyph, r.ink);
-                    return;
-                }
+        // 1) Fix monochrome circular action buttons (e.g. bottom row of Share sheet: Report, Not Interested, etc.)
+        // NEVER touch friend avatars (SmartAvatarImageView/DraweeView or ImageView >= 34dp)!
+        if (w >= Math.round(40f * unit) && w <= Math.round(64f * unit)
+                && Math.abs(w - h) <= Math.round(8f * unit)) {
+            ImageView glyph = findOnlyImage(g, 0);
+            if (glyph != null && isSmallMonochromeIcon(glyph, unit)) {
+                GradientDrawable circle = new GradientDrawable();
+                circle.setShape(GradientDrawable.OVAL);
+                circle.setColor(r.high);
+                g.setBackground(circle);
+                tintGlyph(glyph, r.ink);
+                return;
             }
         }
 
@@ -1001,7 +1029,7 @@ public final class TikTokSettingsM3 {
                 CharSequence cs = ((TextView) c).getText();
                 if (cs != null) {
                     String s = cs.toString().trim().toLowerCase(Locale.ROOT);
-                    if (s.equals("отправить") || s.equals("send")) {
+                    if ((s.equals("отправить") || s.equals("send")) && c.getWidth() > 0 && c.getWidth() < screenW * 0.45f) {
                         GradientDrawable pill = new GradientDrawable();
                         pill.setColor(r.primary);
                         pill.setCornerRadius(18f * unit);
@@ -1012,20 +1040,13 @@ public final class TikTokSettingsM3 {
                 }
             }
 
-            // Direct circular ImageView in top action row (when button itself is an ImageView)
+            // Direct small monochrome ImageView icon (skip all avatars / photos / brand icons)
             if (c instanceof ImageView) {
-                int[] cloc = new int[2];
-                c.getLocationOnScreen(cloc);
-                int cw = c.getWidth(), ch = c.getHeight();
-                if (cloc[1] >= sheetTop && cloc[1] + ch <= shareRowY + Math.round(24f * unit)
-                        && cw >= Math.round(20f * unit) && cw <= Math.round(64f * unit)
-                        && Math.abs(cw - ch) <= Math.round(10f * unit)) {
-                    tintGlyph((ImageView) c, r.ink);
-                    if (cw >= Math.round(38f * unit) && c.getBackground() != null) {
-                        GradientDrawable circle = new GradientDrawable();
-                        circle.setShape(GradientDrawable.OVAL);
-                        circle.setColor(r.high);
-                        c.setBackground(circle);
+                if (isSmallMonochromeIcon((ImageView) c, unit)) {
+                    int[] cloc = new int[2];
+                    c.getLocationOnScreen(cloc);
+                    if (cloc[1] > shareRowY) {
+                        tintGlyph((ImageView) c, r.ink);
                     }
                 }
                 continue;
@@ -1048,6 +1069,19 @@ public final class TikTokSettingsM3 {
                 }
             }
         }
+    }
+
+    private static boolean isSmallMonochromeIcon(ImageView iv, float unit) {
+        if (iv == null) return false;
+        String cn = iv.getClass().getName().toLowerCase(Locale.ROOT);
+        if (cn.contains("avatar") || cn.contains("drawee") || cn.contains("smartimage")
+                || cn.contains("fresco") || cn.contains("lottie") || cn.contains("photo")) {
+            return false;
+        }
+        int cw = iv.getWidth(), ch = iv.getHeight();
+        int minPx = Math.round(14f * unit);
+        int maxPx = Math.round(32f * unit);
+        return cw >= minPx && cw <= maxPx && ch >= minPx && ch <= maxPx;
     }
 
     private static void tintGlyph(ImageView iv, int color) {
@@ -1364,12 +1398,178 @@ public final class TikTokSettingsM3 {
 
         // Style leading icon with a roomy 38dp pastel badge + deep dark saturated icon
         if (row instanceof ViewGroup) {
-            View leading = findLeadingIcon((ViewGroup) row, unit, 0);
+            ViewGroup rowGroup = (ViewGroup) row;
+            View leading = findLeadingIcon(rowGroup, unit, 0);
             if (leading != null) {
                 String label = firstLabelText(row, 0);
                 int stableIdx = 1 + (Math.abs(label.hashCode()) % PASTEL_PAIRS.length);
                 styleLeadingIcon(leading, r, stableIdx, unit);
+                centerChildVertically(leading);
             }
+            centerRowLabels(rowGroup);
+        }
+    }
+
+    /**
+     * Vertically centers single-line/title labels inside modular drawer/settings rows so expanding
+     * the leading icon to a 38dp badge never leaves text pinned near the top edge of the card.
+     */
+    private static void centerRowLabels(ViewGroup row) {
+        if (row == null) return;
+        List<TextView> labels = new ArrayList<>();
+        collectVisibleTextViews(row, labels, 0);
+        for (TextView tv : labels) {
+            int horiz = tv.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK;
+            if (horiz == 0) horiz = Gravity.START;
+            tv.setGravity(horiz | Gravity.CENTER_VERTICAL);
+
+            View cur = tv;
+            while (cur != null && cur != row) {
+                Object parentObj = cur.getParent();
+                if (!(parentObj instanceof ViewGroup)) break;
+                ViewGroup parent = (ViewGroup) parentObj;
+                if (hasVerticallyStackedTextSibling(parent, cur)) {
+                    // Title + subtitle stacked inside `parent`: leave siblings stacked, center `parent` instead
+                    cur = parent;
+                    continue;
+                }
+                centerChildVertically(cur);
+                cur = parent;
+            }
+        }
+    }
+
+    private static void collectVisibleTextViews(ViewGroup g, List<TextView> out, int depth) {
+        if (depth > 4) return;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (c.getVisibility() != View.VISIBLE) continue;
+            if (c instanceof TextView) {
+                CharSequence cs = ((TextView) c).getText();
+                if (cs != null && cs.toString().trim().length() > 0) {
+                    out.add((TextView) c);
+                }
+            } else if (c instanceof ViewGroup) {
+                collectVisibleTextViews((ViewGroup) c, out, depth + 1);
+            }
+        }
+    }
+
+    private static boolean hasVerticallyStackedTextSibling(ViewGroup parent, View target) {
+        if (parent instanceof LinearLayout
+                && ((LinearLayout) parent).getOrientation() == LinearLayout.VERTICAL) {
+            int visibleChildren = 0;
+            for (int i = 0; i < parent.getChildCount(); i++) {
+                if (parent.getChildAt(i).getVisibility() == View.VISIBLE) visibleChildren++;
+            }
+            if (visibleChildren > 1) return true;
+        }
+        int tl = target.getLeft(), tr = target.getRight();
+        if (tr <= tl) return false;
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View sib = parent.getChildAt(i);
+            if (sib == target || sib.getVisibility() != View.VISIBLE) continue;
+            if (!(sib instanceof TextView)) continue;
+            CharSequence cs = ((TextView) sib).getText();
+            if (cs == null || cs.toString().trim().isEmpty()) continue;
+            int sl = sib.getLeft(), sr = sib.getRight();
+            if (sr > tl && sl < tr) return true;
+        }
+        return false;
+    }
+
+    private static void centerChildVertically(View child) {
+        if (child == null) return;
+        ViewGroup.LayoutParams lp = child.getLayoutParams();
+        if (lp == null) return;
+        boolean changed = false;
+        if (lp instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) lp;
+            if ((llp.gravity & Gravity.VERTICAL_GRAVITY_MASK) != Gravity.CENTER_VERTICAL) {
+                int horiz = llp.gravity == -1 ? 0 : (llp.gravity & Gravity.HORIZONTAL_GRAVITY_MASK);
+                llp.gravity = horiz | Gravity.CENTER_VERTICAL;
+                changed = true;
+            }
+            if (llp.topMargin != llp.bottomMargin) {
+                llp.topMargin = 0;
+                llp.bottomMargin = 0;
+                changed = true;
+            }
+            if (child.getParent() instanceof LinearLayout) {
+                LinearLayout pl = (LinearLayout) child.getParent();
+                if (pl.getOrientation() == LinearLayout.HORIZONTAL) {
+                    pl.setGravity(Gravity.CENTER_VERTICAL);
+                }
+            }
+        } else if (lp instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) lp;
+            if ((flp.gravity & Gravity.VERTICAL_GRAVITY_MASK) != Gravity.CENTER_VERTICAL) {
+                int horiz = flp.gravity == -1 ? Gravity.START : (flp.gravity & Gravity.HORIZONTAL_GRAVITY_MASK);
+                flp.gravity = horiz | Gravity.CENTER_VERTICAL;
+                changed = true;
+            }
+            if (flp.topMargin != flp.bottomMargin) {
+                flp.topMargin = 0;
+                flp.bottomMargin = 0;
+                changed = true;
+            }
+        } else if (lp instanceof RelativeLayout.LayoutParams) {
+            RelativeLayout.LayoutParams rlp = (RelativeLayout.LayoutParams) lp;
+            rlp.removeRule(RelativeLayout.ALIGN_PARENT_TOP);
+            rlp.removeRule(RelativeLayout.ALIGN_TOP);
+            rlp.addRule(RelativeLayout.CENTER_VERTICAL);
+            if (rlp.topMargin != rlp.bottomMargin) {
+                rlp.topMargin = 0;
+                rlp.bottomMargin = 0;
+            }
+            changed = true;
+        } else if (lp.getClass().getName().toLowerCase(Locale.US).contains("constraintlayout")) {
+            if (centerConstraintLayoutParams(lp)) {
+                changed = true;
+            }
+            if (lp instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+                if (mlp.topMargin != mlp.bottomMargin) {
+                    mlp.topMargin = 0;
+                    mlp.bottomMargin = 0;
+                    changed = true;
+                }
+            }
+        }
+        if (changed) {
+            child.setLayoutParams(lp);
+        }
+    }
+
+    private static boolean clInit;
+    private static Field clTopToTop, clBotToBot, clTopToBot, clBotToTop, clBaseToBase, clVertBias;
+
+    private static boolean centerConstraintLayoutParams(ViewGroup.LayoutParams lp) {
+        try {
+            if (!clInit) {
+                clInit = true;
+                Class<?> c = lp.getClass();
+                clTopToTop = c.getField("topToTop");
+                clBotToBot = c.getField("bottomToBottom");
+                clTopToBot = c.getField("topToBottom");
+                clBotToTop = c.getField("bottomToTop");
+                clBaseToBase = c.getField("baselineToBaseline");
+                clVertBias = c.getField("verticalBias");
+            }
+            if (clTopToTop == null || clBotToBot == null) return false;
+            boolean changed = false;
+            if (clTopToTop.getInt(lp) != 0) { clTopToTop.setInt(lp, 0); changed = true; }
+            if (clBotToBot.getInt(lp) != 0) { clBotToBot.setInt(lp, 0); changed = true; }
+            if (clTopToBot != null && clTopToBot.getInt(lp) != -1) { clTopToBot.setInt(lp, -1); changed = true; }
+            if (clBotToTop != null && clBotToTop.getInt(lp) != -1) { clBotToTop.setInt(lp, -1); changed = true; }
+            if (clBaseToBase != null && clBaseToBase.getInt(lp) != -1) { clBaseToBase.setInt(lp, -1); changed = true; }
+            if (clVertBias != null && Math.abs(clVertBias.getFloat(lp) - 0.5f) > 0.01f) {
+                clVertBias.setFloat(lp, 0.5f);
+                changed = true;
+            }
+            return changed;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -1592,8 +1792,8 @@ public final class TikTokSettingsM3 {
                 paint.setColor(outlineOff | 0xFF000000);
                 canvas.drawRoundRect(left + unit, top + unit, right - unit, bottom - unit, r - unit, r - unit, paint);
             }
-            float thumbR = (on ? 12f : 8f) * unit;
-            float cx = on ? (right - 16f * unit) : (left + 16f * unit);
+            float thumbR = on ? (r * 0.75f) : (r * 0.50f);
+            float cx = on ? (right - r) : (left + r);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor((on ? thumbOn : outlineOff) | 0xFF000000);
             canvas.drawCircle(cx, cy, thumbR, paint);
@@ -1602,5 +1802,134 @@ public final class TikTokSettingsM3 {
         @Override public void setAlpha(int alpha) {}
         @Override public void setColorFilter(ColorFilter cf) {}
         @Override public int getOpacity() { return PixelFormat.OPAQUE; }
+    }
+
+    // ------------------------------------------------------------- Jetpack Compose Settings M3 hooks
+    // Called from bytecode hooks in LX/0LNL; (settings cell) and LX/0LNX; (section headers).
+
+    private static boolean composeInit;
+    private static Object composeModifierCompanion;
+    private static Method composePaddingM;      // LX/0LUq;->LJIIL(LX/0M8X;FFFFI)LX/0M8X
+    private static Method composeWidthM;        // Landroidx/compose/foundation/layout/c;->LJIJI(LX/0M8X;F)LX/0M8X
+    private static Method composeHeightM;       // Landroidx/compose/foundation/layout/c;->LJII(LX/0M8X;F)LX/0M8X
+    private static Method composeRoundedShapeM; // LX/0L89;->LIZJ(FFFF)LX/0LUe
+    private static Method composeBackgroundM;   // LX/0LEP;->LIZIZ(LX/0M8X;JLX/0LVX;)LX/0M8X
+    private static Object composeCircleShape;   // RoundedCornerShape(19.dp)
+    private static long composeColorUnspecified = 0x10L;
+
+    private static void initComposeHooks() {
+        if (composeInit) return;
+        composeInit = true;
+        try {
+            Class<?> modCls = Class.forName("X.0M8X");
+            composeModifierCompanion = modCls.getField("LIZ").get(null);
+            Class<?> shapeIface = Class.forName("X.0LVX");
+            Class<?> padCls = Class.forName("X.0LUq");
+            composePaddingM = padCls.getMethod("LJIIL", modCls, float.class, float.class, float.class, float.class, int.class);
+            Class<?> sizeCls = Class.forName("androidx.compose.foundation.layout.c");
+            composeWidthM = sizeCls.getMethod("LJIJI", modCls, float.class);
+            composeHeightM = sizeCls.getMethod("LJII", modCls, float.class);
+            Class<?> rcsCls = Class.forName("X.0L89");
+            composeRoundedShapeM = rcsCls.getMethod("LIZJ", float.class, float.class, float.class, float.class);
+            composeCircleShape = composeRoundedShapeM.invoke(null, 19f, 19f, 19f, 19f);
+            Class<?> bgCls = Class.forName("X.0LEP");
+            composeBackgroundM = bgCls.getMethod("LIZIZ", modCls, long.class, shapeIface);
+            try {
+                Class<?> colorCls = Class.forName("X.0Lfb");
+                composeColorUnspecified = colorCls.getField("LJIIJJI").getLong(null);
+            } catch (Throwable ignored) {
+            }
+        } catch (Throwable error) {
+            Diary.note("compose settings M3 init failed: " + error);
+        }
+    }
+
+    private static long toComposeColor(int argb) {
+        return ((long) argb) << 32;
+    }
+
+    private static ProfileM3.Roles currentRoles() {
+        return ProfileM3.rolesFor(Themes.isDark() ? 0xFF000000 : 0xFFFFFFFF);
+    }
+
+    private static int composeBadgeIndex(Object titleObj) {
+        String s = titleObj == null ? "" : titleObj.toString();
+        return 1 + (Math.abs(s.hashCode()) % PASTEL_PAIRS.length);
+    }
+
+    /** MD3 Expressive segmented corners: 22dp outer (first/last), 6dp inner. */
+    public static float composeCornerDp(float orig) {
+        if (!isEnabled()) return orig;
+        return orig > 0.5f ? 22f : 6f;
+    }
+
+    /** Monet surfaceContainer fill for every Compose settings card. */
+    public static long composeCardColor(long orig) {
+        if (!isEnabled()) return orig;
+        try {
+            return toComposeColor(currentRoles().container);
+        } catch (Throwable ignored) {
+            return orig;
+        }
+    }
+
+    /** Adds 1.5dp top & bottom gap outside each row card background (3dp gap between rows). */
+    public static Object composeCardOuterModifier(Object baseMod) {
+        if (!isEnabled() || baseMod == null) return baseMod;
+        try {
+            initComposeHooks();
+            if (composePaddingM == null) return baseMod;
+            return composePaddingM.invoke(null, baseMod, 0f, 1.5f, 0f, 1.5f, 5);
+        } catch (Throwable ignored) {
+            return baseMod;
+        }
+    }
+
+    /** Replaces small monochrome icon modifier with a 38dp pastel circular badge + 8dp inner padding. */
+    public static Object composeIconModifier(Object origMod, Object titleObj) {
+        if (!isEnabled()) return origMod;
+        try {
+            initComposeHooks();
+            if (composeModifierCompanion == null || composeWidthM == null || composeHeightM == null
+                    || composeBackgroundM == null || composePaddingM == null || composeCircleShape == null) {
+                return origMod;
+            }
+            ProfileM3.Roles r = currentRoles();
+            int[] pair = badgeColors(r, composeBadgeIndex(titleObj));
+            long fill = toComposeColor(pair[0]);
+            Object mod = composeModifierCompanion;
+            mod = composeWidthM.invoke(null, mod, 38f);
+            mod = composeHeightM.invoke(null, mod, 38f);
+            mod = composeBackgroundM.invoke(null, mod, fill, composeCircleShape);
+            mod = composePaddingM.invoke(null, mod, 8f, 8f, 8f, 8f, 0);
+            return mod;
+        } catch (Throwable ignored) {
+            return origMod;
+        }
+    }
+
+    /** Deep saturated dark icon ink matching the pastel circular badge. */
+    public static long composeIconTint(Object titleObj) {
+        if (!isEnabled()) {
+            initComposeHooks();
+            return composeColorUnspecified;
+        }
+        try {
+            ProfileM3.Roles r = currentRoles();
+            int[] pair = badgeColors(r, composeBadgeIndex(titleObj));
+            return toComposeColor(pair[1]);
+        } catch (Throwable ignored) {
+            return composeColorUnspecified;
+        }
+    }
+
+    /** Monet primary color for Compose settings section headers ("Активность", "Аккаунт", etc.). */
+    public static long composeHeaderColor(long orig) {
+        if (!isEnabled()) return orig;
+        try {
+            return toComposeColor(currentRoles().primary);
+        } catch (Throwable ignored) {
+            return orig;
+        }
     }
 }
