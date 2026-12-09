@@ -1084,21 +1084,6 @@ def rewrite_anchored(root: str) -> Dict[str, int]:
             if TUX_SHEET_CLASS in declaration:
                 add_exit(r"(?ms)^\.method public final onActivityCreated\(Landroid/os/Bundle;\)V.*?^\.end method","    invoke-static/range {p0 .. p0}, Lcat/narezany/margyt/TikTokSettingsM3;->onTuxSheet(Ljava/lang/Object;)V\n","native tux sheet")
             if IM_BUBBLE_UTILS_CLASS in declaration:
-                if "ChatM3;->ownsBubbles()Z" not in text:
-                    def kill_agsl(match):
-                        body = match.group(0)
-                        hook = (
-                            "\n    invoke-static {}, Lcat/narezany/margyt/ChatM3;->ownsBubbles()Z"
-                            "\n    move-result v0"
-                            "\n    if-eqz v0, :margyt_agsl_pass"
-                            "\n    return-void"
-                            "\n    :margyt_agsl_pass"
-                        )
-                        changed, h = re.subn(r"(?m)^    \.registers \d+", lambda m: m.group(0) + hook, body, count=1)
-                        if h:
-                            counts["native im bubble agsl off"] = counts.get("native im bubble agsl off", 0) + 1
-                        return changed
-                    text = re.sub(r"(?ms)^\.method public final LIZIZ\(Landroid/view/View;DDII\)V.*?^\.end method", kill_agsl, text)
                 if "ChatM3;->onBubbleView" not in text:
                     text, hits = re.subn(
                         r"(?m)^([ \t]*invoke-virtual \{([vp]\d+), [vp]\d+\}, Landroid/view/View;->setBackground\(Landroid/graphics/drawable/Drawable;\)V)",
@@ -1107,6 +1092,22 @@ def rewrite_anchored(root: str) -> Dict[str, int]:
                     )
                     if hits:
                         counts["native im bubble"] = counts.get("native im bubble", 0) + hits
+                if "ChatM3;->ownsBubbles()Z" not in text:
+                    def kill_agsl(match):
+                        body = match.group(0)
+                        hook = (
+                            "\n    invoke-static {}, Lcat/narezany/margyt/ChatM3;->ownsBubbles()Z"
+                            "\n    move-result v0"
+                            "\n    if-eqz v0, :margyt_agsl_pass"
+                            "\n    invoke-static/range {p1 .. p1}, Lcat/narezany/margyt/ChatM3;->onBubbleView(Landroid/view/View;)V"
+                            "\n    return-void"
+                            "\n    :margyt_agsl_pass"
+                        )
+                        changed, h = re.subn(r"(?m)^    \.registers \d+", lambda m: m.group(0) + hook, body, count=1)
+                        if h:
+                            counts["native im bubble agsl off"] = counts.get("native im bubble agsl off", 0) + 1
+                        return changed
+                    text = re.sub(r"(?ms)^\.method public final LIZIZ\(Landroid/view/View;DDII\)V.*?^\.end method", kill_agsl, text)
             def block_void_method(pattern, label):
                 nonlocal text
                 def patch_tele(match):

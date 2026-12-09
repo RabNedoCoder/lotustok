@@ -958,6 +958,7 @@ public final class ChatM3 {
     private static final int BUBBLE_TAG = 0x7e0c0347;
     private static final int SEND_TAG = 0x7e0c0348;
     private static final int BUBBLE_BG_TAG = 0x7e0c0349;
+    private static final int NATIVE_BUBBLE_TAG = 0x7e0c034a;
 
     // Exact message bubble Views captured directly from IMMessageBubbleUtils.setBackground bytecode hook
     private static final java.util.WeakHashMap<View, Boolean> BUBBLES = new java.util.WeakHashMap<>();
@@ -969,9 +970,10 @@ public final class ChatM3 {
 
     /** Called directly from bytecode-hooked IMMessageBubbleUtils right after setBackground(). */
     public static void onBubbleView(final View bubble) {
-        if (bubble == null) return;
+        if (bubble == null || bubble.getBackground() == null) return;
         try {
             if (!isEnabled() && !Themes.isEnabled() && !TikTokSettingsM3.isEnabled()) return;
+            bubble.setTag(NATIVE_BUBBLE_TAG, Boolean.TRUE);
             synchronized (BUBBLES) {
                 BUBBLES.put(bubble, Boolean.TRUE);
             }
@@ -1118,11 +1120,18 @@ public final class ChatM3 {
             boolean isIn = incoming[cur];
 
             // IMMessageBubbleUtils puts the background on a leaf View sibling inside InterceptingConstraintLayout!
-            // So check text in `bubble` OR its parent container (while still skipping pure photo/video/sticker items).
-            View textScope = hasAnyText(bubble, 0) ? bubble
-                    : (bubble.getParent() instanceof View && hasAnyText((View) bubble.getParent(), 0)
-                            ? (View) bubble.getParent() : null);
-            if (textScope == null) continue;
+            // Walk up to 3 parent levels to find the TextView sibling, and NEVER skip a real IMMessageBubbleUtils bubble.
+            boolean isNativeBubble = Boolean.TRUE.equals(bubble.getTag(NATIVE_BUBBLE_TAG));
+            View textScope = null;
+            View probe = bubble;
+            for (int up = 0; up <= 3 && probe != null; up++) {
+                if (hasAnyText(probe, 0)) {
+                    textScope = probe;
+                    break;
+                }
+                probe = probe.getParent() instanceof View ? (View) probe.getParent() : null;
+            }
+            if (textScope == null && !isNativeBubble) continue;
 
             boolean samePrev = false;
             if (idx > 0) {
@@ -1170,7 +1179,7 @@ public final class ChatM3 {
                 }
                 bubble.setBackground(bg);
             }
-            tintBubbleTexts(textScope, inkCol, unit, 0);
+            if (textScope != null) tintBubbleTexts(textScope, inkCol, unit, 0);
         }
     }
 

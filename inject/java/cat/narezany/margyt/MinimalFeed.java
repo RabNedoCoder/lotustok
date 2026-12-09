@@ -702,8 +702,33 @@ final class MinimalFeed {
         android.util.DisplayMetrics dm = decor.getResources().getDisplayMetrics();
         int screenW = dm.widthPixels;
         int screenH = dm.heightPixels;
+        if (hasTopDialogWindow(decor, screenW, screenH)) return true;
         if (hasMultiColumnGrid(decor, screenW, screenH, dm.density, 0)) return true;
         return hasBottomOverlayText(decor, screenH, 0);
+    }
+
+    private static boolean hasTopDialogWindow(View mainDecor, int screenW, int screenH) {
+        try {
+            Class<?> global = Class.forName("android.view.WindowManagerGlobal");
+            Object manager = global.getMethod("getInstance").invoke(null);
+            java.lang.reflect.Field views = global.getDeclaredField("mViews");
+            views.setAccessible(true);
+            Object held = views.get(manager);
+            if (held instanceof java.util.List) {
+                java.util.List<?> list = (java.util.List<?>) held;
+                for (int i = list.size() - 1; i >= 0; i--) {
+                    Object o = list.get(i);
+                    if (!(o instanceof View)) continue;
+                    View w = (View) o;
+                    if (w == mainDecor || w.getVisibility() != View.VISIBLE) continue;
+                    if (w.getWidth() >= screenW * 0.40f && w.getHeight() >= screenH * 0.30f) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     private static boolean isPageOnScreen(View page, View decor) {
@@ -749,8 +774,13 @@ final class MinimalFeed {
     }
 
     private static boolean hasBottomOverlayText(View v, int screenH, int depth) {
-        if (v == null || depth > 14 || v.getVisibility() != View.VISIBLE) return false;
+        if (v == null || depth > 24 || v.getVisibility() != View.VISIBLE) return false;
         if (Boolean.TRUE.equals(v.getTag(OVERLAY_TAG))) return false;
+        if (v instanceof android.widget.EditText) {
+            int[] loc = new int[2];
+            v.getLocationOnScreen(loc);
+            if (loc[1] >= screenH * 0.55f && loc[1] < screenH) return true;
+        }
         if (v instanceof android.widget.TextView) {
             android.widget.TextView tv = (android.widget.TextView) v;
             CharSequence txt = tv.getText();

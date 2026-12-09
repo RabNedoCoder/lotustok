@@ -409,8 +409,12 @@ public final class TikTokSettingsM3 {
 
     /** Called directly from the bytecode-hooked Dialog.show() (DownloadChoice.show) — zero hidden APIs. */
     /** Called directly from the bytecode-hooked TuxSheet.onActivityCreated(Bundle). */
+    private static boolean shouldStyleSheets() {
+        return isEnabled() || Themes.isEnabled();
+    }
+
     public static void onTuxSheet(Object sheet) {
-        if (sheet == null || !isEnabled()) return;
+        if (sheet == null || !shouldStyleSheets()) return;
         try {
             Object dlg = sheet.getClass().getMethod("getDialog").invoke(sheet);
             if (dlg instanceof android.app.Dialog) {
@@ -421,7 +425,7 @@ public final class TikTokSettingsM3 {
     }
 
     static void onDialogShow(final android.app.Dialog dialog) {
-        if (dialog == null || !isEnabled()) return;
+        if (dialog == null || !shouldStyleSheets()) return;
         try {
             if (dialog.getWindow() == null) return;
             final View decor = dialog.getWindow().getDecorView();
@@ -433,7 +437,7 @@ public final class TikTokSettingsM3 {
                 android.app.Dialog d = dRef.get();
                 ViewGroup vg = vRef.get();
                 if (d == null || !d.isShowing() || vg == null || !vg.isAttachedToWindow()) return;
-                if (!isEnabled()) return;
+                if (!shouldStyleSheets()) return;
                 try {
                     if (isVideoActionSheet(vg)) {
                         ProfileM3.Roles r = ProfileM3.rolesFor(Themes.isDark() ? 0xFF000000 : 0xFFFFFFFF);
@@ -533,7 +537,7 @@ public final class TikTokSettingsM3 {
     }
 
     private static void scanSheetKeywords(View v, int depth, int[] hits) {
-        if (v == null || depth > 12 || hits[0] >= 2 || v.getVisibility() != View.VISIBLE) return;
+        if (v == null || depth > 26 || hits[0] >= 2 || v.getVisibility() != View.VISIBLE) return;
         if (v instanceof TextView) {
             CharSequence cs = ((TextView) v).getText();
             if (cs != null) {
@@ -697,6 +701,16 @@ public final class TikTokSettingsM3 {
                 row.setBackgroundTintList(null);
                 row.setBackgroundColor(Color.TRANSPARENT);
                 row.addView(overlay, lp);
+                final M3SheetRowOverlay mounted = overlay;
+                row.addOnLayoutChangeListener((v, l, t, r2, b, ol, ot, or2, ob) -> {
+                    int w2 = r2 - l, h2 = b - t;
+                    if (w2 > 0 && h2 > 0 && (mounted.getWidth() != w2 || mounted.getHeight() != h2)) {
+                        mounted.measure(
+                                View.MeasureSpec.makeMeasureSpec(w2, View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(h2, View.MeasureSpec.EXACTLY));
+                        mounted.layout(0, 0, w2, h2);
+                    }
+                });
             }
             if (!Integer.valueOf(sig).equals(overlay.getTag(ROW_TAG))) {
                 overlay.setTag(ROW_TAG, sig);
@@ -778,7 +792,7 @@ public final class TikTokSettingsM3 {
     }
 
     private static void collectActionRows(View v, float unit, int screenW, int shareRowY, int depth, List<ViewGroup> out) {
-        if (v == null || depth > 16 || v.getVisibility() != View.VISIBLE || v instanceof M3SheetRowOverlay) return;
+        if (v == null || depth > 26 || v.getVisibility() != View.VISIBLE || v instanceof M3SheetRowOverlay) return;
         if (!(v instanceof ViewGroup)) return;
         ViewGroup g = (ViewGroup) v;
         int w = g.getWidth(), h = g.getHeight();
@@ -788,7 +802,7 @@ public final class TikTokSettingsM3 {
         // An individual action row is below the Share row, full card width, and 44dp..76dp tall
         if (loc[1] > shareRowY + Math.round(36f * unit)
                 && w >= screenW * 0.72f
-                && h >= Math.round(42f * unit) && h <= Math.round(78f * unit)
+                && h >= Math.round(36f * unit) && h <= Math.round(88f * unit)
                 && (g.isClickable() || findRowLabel(g, 0) != null)) {
             // Make sure it's not a multi-row container (has no tall child rows inside)
             boolean hasChildRow = false;
@@ -832,7 +846,7 @@ public final class TikTokSettingsM3 {
     }
 
     private static TextView findRowLabel(View v, int depth) {
-        if (v == null || depth > 4 || v instanceof M3SheetRowOverlay) return null;
+        if (v == null || depth > 8 || v instanceof M3SheetRowOverlay) return null;
         if (v instanceof TextView) {
             CharSequence cs = ((TextView) v).getText();
             if (cs != null && cs.toString().trim().length() >= 3) return (TextView) v;
@@ -849,7 +863,7 @@ public final class TikTokSettingsM3 {
     }
 
     private static ImageView findRowIcon(View v, float unit, int depth) {
-        if (v == null || depth > 4 || v instanceof M3SheetRowOverlay) return null;
+        if (v == null || depth > 8 || v instanceof M3SheetRowOverlay) return null;
         if (v instanceof ImageView) {
             int w = v.getWidth(), h = v.getHeight();
             if (w >= Math.round(14f * unit) && w <= Math.round(40f * unit) && h >= Math.round(14f * unit)) {
@@ -868,7 +882,7 @@ public final class TikTokSettingsM3 {
     }
 
     private static ViewGroup findSheetBody(ViewGroup g, int screenW, int screenH, int depth) {
-        if (g == null || depth > 7) return null;
+        if (g == null || depth > 14) return null;
         int w = g.getWidth(), h = g.getHeight();
         int[] loc = new int[2];
         g.getLocationOnScreen(loc);
@@ -886,7 +900,7 @@ public final class TikTokSettingsM3 {
     }
 
     private static int findTextY(View v, String a, String b, int depth) {
-        if (v == null || depth > 10 || v.getVisibility() != View.VISIBLE) return -1;
+        if (v == null || depth > 22 || v.getVisibility() != View.VISIBLE) return -1;
         if (v instanceof TextView) {
             CharSequence cs = ((TextView) v).getText();
             if (cs != null) {
@@ -939,7 +953,7 @@ public final class TikTokSettingsM3 {
     }
 
     private static void styleSheetTree(ViewGroup g, ProfileM3.Roles r, float unit, int sheetTop, int shareRowY, int depth) {
-        if (g == null || depth > 18 || g.getVisibility() != View.VISIBLE) return;
+        if (g == null || depth > 26 || g.getVisibility() != View.VISIBLE) return;
         int[] loc = new int[2];
         g.getLocationOnScreen(loc);
         int w = g.getWidth(), h = g.getHeight();
