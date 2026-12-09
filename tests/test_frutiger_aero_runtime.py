@@ -254,7 +254,7 @@ class FrutigerAeroTests(unittest.TestCase):
 
         settings = (JAVA / "SettingsActivity.java").read_text(encoding="utf-8")
         self.assertIn("FrutigerAero.backdropDrawable", settings)
-        self.assertIn("FrutigerAero.applyPreset()", settings)
+        self.assertIn("this::showAeroSettings", settings)
         self.assertIn("NavBar.AERO", settings)
 
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "requires javac and java")

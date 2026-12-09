@@ -63,10 +63,29 @@ MESSAGE_CLASSES=("Lcom/ss/android/ugc/aweme/im/sdk/chat/messagelist/skeleton/cel
 TUX_SHEET_CLASS="Lcom/bytedance/tux/sheet/sheet/TuxSheet;"
 IM_BUBBLE_UTILS_CLASS="Lcom/ss/android/ugc/aweme/im/ui/gradient/IMMessageBubbleUtils;"
 APPLOG_UTILS_CLASS="Lcom/ss/android/common/lib/AppLogNewUtils;"
+APPLOG_SS_CLASS="Lcom/ss/android/common/applog/AppLog;"
+APPLOG_BD_CLASS="Lcom/bytedance/applog/AppLog;"
+IES_APPLOGGER_CLASS="Lcom/bytedance/ies/common/IESAppLogger;"
 APM_MONITOR_TOOL_CLASS="Lcom/bytedance/apm/agent/monitor/MonitorTool;"
 APM_AGENT_IMPL_CLASS="Lcom/bytedance/apm/impl/ApmAgentServiceImpl;"
 APPLOG_COLLECTOR_CLASS="Lcom/bytedance/applog/collector/Collector;"
-TELEMETRY_CLASSES=(APPLOG_UTILS_CLASS,APM_MONITOR_TOOL_CLASS,APM_AGENT_IMPL_CLASS,APPLOG_COLLECTOR_CLASS)
+SCREENSHOT_SERVICE_CLASS="Lcom/ss/android/ugc/aweme/screenshot/ScreenShotService;"
+SCREENSHOT_TASK_CLASS="Lcom/ss/android/ugc/aweme/legoImpl/task/ScreenShotTask;"
+SCREENSHOT_FEEDBACK_TASK_CLASS="Lcom/ss/android/ugc/aweme/legoImpl/task/ScreenShotFeedbackTask;"
+SCREENSHOT_SHARE_TASK_CLASS="Lcom/ss/android/ugc/aweme/im/sharepanel/impl/screenshotshare/InternalShareScreenshotTask;"
+SCREENSHOT_FEEDBACK_SERVICE_CLASS="Lcom/ss/android/ugc/aweme/feedback/screenshot/ScreenShotFeedbackService;"
+SCREENSHOT_MONITOR_CORO_CLASS="LX/0V42;"
+SCREENSHOT_IMG_OBSERVER_CLASS="LX/0V4B;"
+SCREENSHOT_VID_OBSERVER_CLASS="LX/0V49;"
+SCREENSHOT_ALT_OBSERVER_CLASS="LX/1JAL;"
+TELEMETRY_CLASSES=(
+    APPLOG_UTILS_CLASS,APPLOG_SS_CLASS,APPLOG_BD_CLASS,IES_APPLOGGER_CLASS,
+    APM_MONITOR_TOOL_CLASS,APM_AGENT_IMPL_CLASS,APPLOG_COLLECTOR_CLASS,
+    SCREENSHOT_SERVICE_CLASS,SCREENSHOT_TASK_CLASS,SCREENSHOT_FEEDBACK_TASK_CLASS,
+    SCREENSHOT_SHARE_TASK_CLASS,SCREENSHOT_FEEDBACK_SERVICE_CLASS,
+    SCREENSHOT_MONITOR_CORO_CLASS,SCREENSHOT_IMG_OBSERVER_CLASS,
+    SCREENSHOT_VID_OBSERVER_CLASS,SCREENSHOT_ALT_OBSERVER_CLASS,
+)
 PUSH_GUIDE="Lcom/ss/android/ugc/aweme/unifiedauth/push/UniAuthGuidePopupServiceImpl;"
 FRIENDS_RESPONSE="Lcom/ss/android/ugc/aweme/relation/model/FriendsListResponse;"
 COMMENT_IMAGE = "Lcom/ss/android/ugc/aweme/comment/model/CommentImageStruct;"
@@ -1130,14 +1149,92 @@ def rewrite_anchored(root: str) -> Dict[str, int]:
                         counts[label] = counts.get(label, 0) + 1
                     return changed
                 text = re.sub(pattern, patch_tele, text)
+            def block_bool_false_method(pattern, label):
+                nonlocal text
+                def patch_tele_bool(match):
+                    body = match.group(0)
+                    if "Telemetry;->block()Z" in body:
+                        return body
+                    def inject_guard(rm):
+                        n = int(rm.group(1))
+                        new_n = n + 1 if n < 16 else n
+                        return (
+                            f"    .registers {new_n}\n"
+                            "    invoke-static {}, Lcat/narezany/margyt/Telemetry;->block()Z\n"
+                            "    move-result v0\n"
+                            "    if-eqz v0, :margyt_tele_pass\n"
+                            "    const/4 v0, 0x0\n"
+                            "    return v0\n"
+                            "    :margyt_tele_pass"
+                        )
+                    changed, hits = re.subn(r"(?m)^    \.registers (\d+)", inject_guard, body, count=1)
+                    if hits:
+                        counts[label] = counts.get(label, 0) + 1
+                    return changed
+                text = re.sub(pattern, patch_tele_bool, text)
             if APPLOG_UTILS_CLASS in declaration:
                 block_void_method(r"(?ms)^\.method public static (?:onEventV3|LJ|LJFF|LJI)\([^\n]*\)V.*?^\.end method", "telemetry applog")
+            if APPLOG_SS_CLASS in declaration:
+                block_void_method(r"(?ms)^\.method public static (?:onEvent|onEventInternal|recordMiscLog|com_ss_android_common_applog_AppLog__onEvent\$___twin___|com_ss_android_common_applog_AppLog_[^\n]*_onEvent)\([^\n]*\)V.*?^\.end method", "telemetry ss applog")
+            if APPLOG_BD_CLASS in declaration:
+                block_void_method(r"(?ms)^\.method public static (?:onEvent|onEventV3|onEventV3WithView|onInternalEventV3|onMiscEvent|monitorCount|monitorError)\([^\n]*\)V.*?^\.end method", "telemetry bd applog")
+            if IES_APPLOGGER_CLASS in declaration:
+                block_void_method(r"(?ms)^\.method public appLogOnEvent\([^\n]*\)V.*?^\.end method", "telemetry ies applogger")
             if APM_MONITOR_TOOL_CLASS in declaration:
                 block_void_method(r"(?ms)^\.method public static (?:monitor\w+|reportTraceTime)\([^\n]*\)V.*?^\.end method", "telemetry apm monitor")
             if APM_AGENT_IMPL_CLASS in declaration:
                 block_void_method(r"(?ms)^\.method public (?:monitor\w+|reportLegacyMonitorLog)\([^\n]*\)V.*?^\.end method", "telemetry apm agent")
             if APPLOG_COLLECTOR_CLASS in declaration:
                 block_void_method(r"(?ms)^\.method public (?:static LIZ|final onReceive)\([^\n]*\)V.*?^\.end method", "telemetry collector")
+            if SCREENSHOT_SERVICE_CLASS in declaration:
+                block_void_method(r"(?ms)^\.method public final (?:LIZ|LIZJ|LIZLLL)\([^\n]*\)V.*?^\.end method", "telemetry screenshot service")
+            if any(c in declaration for c in (SCREENSHOT_TASK_CLASS, SCREENSHOT_FEEDBACK_TASK_CLASS, SCREENSHOT_SHARE_TASK_CLASS)):
+                block_void_method(r"(?ms)^\.method public final run\(Landroid/content/Context;\)V.*?^\.end method", "telemetry screenshot tasks")
+            if SCREENSHOT_FEEDBACK_SERVICE_CLASS in declaration:
+                block_void_method(r"(?ms)^\.method public (?:init|startUploadScreenShotFeedback|sendShareFeedbackEvent)\([^\n]*\)V.*?^\.end method", "telemetry screenshot feedback")
+                block_bool_false_method(r"(?ms)^\.method public (?:onShot|isFeedbackEnable|tryShowScreenShotFloatingView)\([^\n]*\)Z.*?^\.end method", "telemetry screenshot feedback")
+            if any(c in declaration for c in (SCREENSHOT_IMG_OBSERVER_CLASS, SCREENSHOT_VID_OBSERVER_CLASS)):
+                block_void_method(r"(?ms)^\.method public final declared-synchronized LIZIZ\(\)V.*?^\.end method", "telemetry screenshot observer")
+            if SCREENSHOT_ALT_OBSERVER_CLASS in declaration:
+                block_void_method(r"(?ms)^\.method public final LIZIZ\(Landroid/app/Activity;\)V.*?^\.end method", "telemetry screenshot observer")
+            if SCREENSHOT_MONITOR_CORO_CLASS in declaration:
+                def patch_coro(match):
+                    body = match.group(0)
+                    if "Telemetry;->block()Z" in body:
+                        return body
+                    def inject_guard(rm):
+                        n = int(rm.group(1))
+                        new_n = n + 1 if n < 16 else n
+                        return (
+                            f"    .registers {new_n}\n"
+                            "    invoke-static {}, Lcat/narezany/margyt/Telemetry;->block()Z\n"
+                            "    move-result v0\n"
+                            "    if-eqz v0, :margyt_tele_pass\n"
+                            "    sget-object v0, Lkotlin/Unit;->LIZ:Lkotlin/Unit;\n"
+                            "    return-object v0\n"
+                            "    :margyt_tele_pass"
+                        )
+                    changed, hits = re.subn(r"(?m)^    \.registers (\d+)", inject_guard, body, count=1)
+                    if hits:
+                        counts["telemetry screenshot observer"] = counts.get("telemetry screenshot observer", 0) + 1
+                    return changed
+                text = re.sub(r"(?ms)^\.method public final invokeSuspend\(Ljava/lang/Object;\)Ljava/lang/Object;.*?^\.end method", patch_coro, text)
+            if "registerScreenCaptureCallback(" in text:
+                text, reg_hits = re.subn(
+                    r"invoke-virtual \{([^}]+)\}, Landroid/app/Activity;->registerScreenCaptureCallback\(Ljava/util/concurrent/Executor;Landroid/app/Activity\$ScreenCaptureCallback;\)V",
+                    r"invoke-static {\1}, Lcat/narezany/margyt/Telemetry;->onRegisterScreenCaptureCallback(Landroid/app/Activity;Ljava/util/concurrent/Executor;Ljava/lang/Object;)V",
+                    text,
+                )
+                if reg_hits:
+                    counts["telemetry screen capture callback"] = counts.get("telemetry screen capture callback", 0) + reg_hits
+            if "unregisterScreenCaptureCallback(" in text:
+                text, unreg_hits = re.subn(
+                    r"invoke-virtual \{([^}]+)\}, Landroid/app/Activity;->unregisterScreenCaptureCallback\(Landroid/app/Activity\$ScreenCaptureCallback;\)V",
+                    r"invoke-static {\1}, Lcat/narezany/margyt/Telemetry;->onUnregisterScreenCaptureCallback(Landroid/app/Activity;Ljava/lang/Object;)V",
+                    text,
+                )
+                if unreg_hits:
+                    counts["telemetry screen capture callback"] = counts.get("telemetry screen capture callback", 0) + unreg_hits
             if PUSH_GUIDE in declaration:
                 def push_guide(match):
                     body=match.group(0)
@@ -1803,6 +1900,15 @@ def rewrite_compose_settings_m3(root: str, dex: Optional[bytes] = None) -> Dict[
                 )
                 patched += 1
 
+            # 4) Vertically center the 38dp icon badge with the row text (Alignment.Top -> Alignment.CenterVertically)
+            align_old = "    sget-object v7, LX/0L70;->LJIIJ:LX/0L4z;\n"
+            align_new = "    sget-object v7, LX/0L70;->LJIIJJI:LX/0L4z;\n"
+            if align_old in text:
+                text = text.replace(align_old, align_new, 1)
+                patched += 1
+            elif align_new in text:
+                patched += 1
+
             if patched > 0:
                 with open(path, "w", encoding="utf-8") as handle:
                     handle.write(text)
@@ -1813,24 +1919,41 @@ def rewrite_compose_settings_m3(root: str, dex: Optional[bytes] = None) -> Dict[
         if path:
             with open(path, encoding="utf-8") as handle:
                 text = handle.read()
-            if "composeHeaderColor(J)J" in text:
-                counts[SETTINGS_M3_LABEL] = counts.get(SETTINGS_M3_LABEL, 0) + 1
-            else:
-                m_hdr = re.search(
-                    r"(    iget-wide v9, v3, LX/1Mc0;->d4:J\n(?:[ \t]*\n|[ \t]*\.line \d+\n)*    :goto_6d\n)",
-                    text,
-                )
-                if m_hdr:
+            hdr_patched = 0
+            # LJI() section header color (:goto_6d, v9/v10)
+            m_hdr1 = re.search(
+                r"(    iget-wide v9, v3, LX/1Mc0;->d4:J\n(?:[ \t]*\n|[ \t]*\.line \d+\n)*    :goto_6d\n)",
+                text,
+            )
+            if m_hdr1:
+                if "invoke-static {v9, v10}, %s->composeHeaderColor(J)J" % SETTINGS_M3_CLASS not in text:
                     text = text.replace(
-                        m_hdr.group(0),
-                        m_hdr.group(0)
+                        m_hdr1.group(0),
+                        m_hdr1.group(0)
                         + "\n    invoke-static {v9, v10}, %s->composeHeaderColor(J)J\n\n"
                         "    move-result-wide v9\n" % SETTINGS_M3_CLASS,
                         1,
                     )
-                    with open(path, "w", encoding="utf-8") as handle:
-                        handle.write(text)
-                    counts[SETTINGS_M3_LABEL] = counts.get(SETTINGS_M3_LABEL, 0) + 1
+                hdr_patched += 1
+            # LJ() section header color (:goto_17a, v14/v15 — used by SettingContainerActivity)
+            m_hdr2 = re.search(
+                r"(    iget-wide v14, v1, LX/1Mc0;->d4:J\n(?:[ \t]*\n|[ \t]*\.line \d+\n|    const/4 v4, 0x0\n)*    :goto_17a\n)",
+                text,
+            )
+            if m_hdr2:
+                if "invoke-static {v14, v15}, %s->composeHeaderColor(J)J" % SETTINGS_M3_CLASS not in text:
+                    text = text.replace(
+                        m_hdr2.group(0),
+                        m_hdr2.group(0)
+                        + "\n    invoke-static {v14, v15}, %s->composeHeaderColor(J)J\n\n"
+                        "    move-result-wide v14\n" % SETTINGS_M3_CLASS,
+                        1,
+                    )
+                hdr_patched += 1
+            if hdr_patched > 0:
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                counts[SETTINGS_M3_LABEL] = counts.get(SETTINGS_M3_LABEL, 0) + hdr_patched
     return counts
 
 
@@ -1858,6 +1981,7 @@ def carries_an_anchor(dex: bytes) -> bool:
             or any(owner.encode() in dex for owner in RAIL_CLASSES)
             or PLAYER_CONTROLLER.encode() in dex
             or any(owner.encode() in dex for owner in (REPOST_CLASS,AVATAR_CLASS,PROFILE_CONTAINER,PUSH_GUIDE,TUX_SHEET_CLASS,IM_BUBBLE_UTILS_CLASS)+MESSAGE_CLASSES+TELEMETRY_CLASSES)
+            or b"registerScreenCaptureCallback" in dex or b"unregisterScreenCaptureCallback" in dex
             or SPEED_TOUCH_CLASS.encode() in dex or SPEED_EDGE_CLASS.encode() in dex)
 
 

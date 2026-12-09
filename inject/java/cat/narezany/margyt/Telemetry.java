@@ -1,15 +1,18 @@
 package cat.narezany.margyt;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Blocks TikTok's own analytics, behavioral event logging (AppLog V3),
+ * Blocks TikTok's own analytics, behavioral event logging (AppLog / IESAppLogger),
  * APM performance/SLA reporting (MonitorTool / ApmAgentServiceImpl),
- * and AppLog broadcast collection without touching device registration,
- * login, feeds, or direct messages.
+ * AppLog broadcast collection, and screenshot/screen-recording listeners
+ * without touching device registration, login, feeds, or direct messages.
  */
 public final class Telemetry {
 
@@ -46,11 +49,28 @@ public final class Telemetry {
         }
     }
 
-    /** Called directly from bytecode hooks on TikTok's AppLog / APM / Collector methods. */
+    /** Called directly from bytecode hooks on TikTok's AppLog / APM / Collector / Screenshot methods. */
     public static boolean block() {
         if (!isEnabled()) return false;
         BLOCKED.incrementAndGet();
         return true;
+    }
+
+    public static void onRegisterScreenCaptureCallback(Activity activity, Executor executor, Object callback) {
+        if (block() || activity == null || executor == null || callback == null) return;
+        if (Build.VERSION.SDK_INT >= 34 && callback instanceof Activity.ScreenCaptureCallback) {
+            activity.registerScreenCaptureCallback(executor, (Activity.ScreenCaptureCallback) callback);
+        }
+    }
+
+    public static void onUnregisterScreenCaptureCallback(Activity activity, Object callback) {
+        if (isEnabled() || activity == null || callback == null) return;
+        if (Build.VERSION.SDK_INT >= 34 && callback instanceof Activity.ScreenCaptureCallback) {
+            try {
+                activity.unregisterScreenCaptureCallback((Activity.ScreenCaptureCallback) callback);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     public static long blockedCount() {

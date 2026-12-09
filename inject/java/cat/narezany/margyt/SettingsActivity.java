@@ -301,7 +301,6 @@ public class SettingsActivity extends Activity {
         column.addView(section(Text.ACCENT));
         LinearLayout accent = card();
         accent.addView(accentHead());
-        accent.addView(preview("accent", DesignPreview.ACCENT));
         if (accentOpen) {
             if (Accent.fromWallpaper() != 0) {
                 accent.addView(line());
@@ -316,28 +315,32 @@ public class SettingsActivity extends Activity {
         loading.addView(liveToggleRow("palette", Text.LOADING_SHAPES, Loading.isEnabled(),
                 Loading::setEnabled));
         loading.addView(quiet(Text.LOADING_NOTE));
-        loading.addView(preview("loading", DesignPreview.LOADING));
         loading.addView(line());
         loading.addView(toggleRow("image", Text.ROUND_CARDS, Corners.isEnabled(),
                 Corners::setEnabled));
-        loading.addView(preview("grid", DesignPreview.GRID));
         loading.addView(line());
         loading.addView(actionRow("account_circle", Text.AVATAR_SHAPE,
                 AvatarShape.nameOf(AvatarShape.chosen()), this::chooseAvatarShape));
-        loading.addView(preview("avatars", DesignPreview.AVATARS));
         loading.addView(line());
-        loading.addView(toggleRow("tune", Text.NAV_CAPSULE, NavBar.isEnabled(), NavBar::setEnabled));
-        loading.addView(preview("nav", DesignPreview.NAV));
+        loading.addView(toggleRow("tune", Text.NAV_CAPSULE, NavBar.isEnabled(), on -> {
+            NavBar.setEnabled(on);
+            rebuildAfterSwitchAnimation();
+        }));
+        if (NavBar.isEnabled()) {
+            loading.addView(line());
+            loading.addView(actionRow("tune", Local.of("Настройки нижней панели"), null, this::showNavSettings));
+        }
         loading.addView(line());
-        loading.addView(actionRow("tune", Local.of("Настройки нижней панели"), null, this::showNavSettings));
-        loading.addView(line());
-        loading.addView(toggleRow("tune", Text.MD3_FEED, Md3.isOn(Md3.KEY_FEED), on -> Md3.set(Md3.KEY_FEED, on)));
-        loading.addView(preview("rail_feed", DesignPreview.RAIL));
-        loading.addView(line());
-        loading.addView(actionRow("tune", Local.of("Элементы ленты Material 3"), Local.of("Подложки и кнопки: включать по отдельности"), this::showFeedMd3Settings));
+        loading.addView(toggleRow("tune", Text.MD3_FEED, Md3.isOn(Md3.KEY_FEED), on -> {
+            Md3.set(Md3.KEY_FEED, on);
+            rebuildAfterSwitchAnimation();
+        }));
+        if (Md3.isOn(Md3.KEY_FEED)) {
+            loading.addView(line());
+            loading.addView(actionRow("tune", Local.of("Элементы ленты Material 3"), Local.of("Подложки и кнопки: включать по отдельности"), this::showFeedMd3Settings));
+        }
         loading.addView(line());
         loading.addView(toggleRow("tune", Text.MD3_ICONS, Md3.isOn(Md3.KEY_ICONS), on -> Md3.set(Md3.KEY_ICONS, on)));
-        loading.addView(preview("rail_icons", DesignPreview.RAIL));
         loading.addView(line());
         loading.addView(liveToggleRow("tune", Local.of("Настройки и меню TikTok в стиле Material 3"),
                 TikTokSettingsM3.isEnabled(), on -> {
@@ -345,13 +348,15 @@ public class SettingsActivity extends Activity {
                     rebuildAfterSwitchAnimation();
                 }));
         loading.addView(quiet(Local.of("Модульные карточки, круглые значки, MD3-тумблеры, меню зажатия и боковая панель")));
-        loading.addView(line());
-        loading.addView(liveToggleRow("palette", Local.of("Цветные круглые значки"),
-                TikTokSettingsM3.colorfulIcons(), on -> {
-                    TikTokSettingsM3.setColorfulIcons(on);
-                    rebuildAfterSwitchAnimation();
-                }));
-        loading.addView(quiet(Local.of("Пастельные круги с тёмным акцентом; при выключении — фигуры Material 3 с той же покраской")));
+        if (TikTokSettingsM3.isEnabled()) {
+            loading.addView(line());
+            loading.addView(liveToggleRow("palette", Local.of("Цветные круглые значки"),
+                    TikTokSettingsM3.colorfulIcons(), on -> {
+                        TikTokSettingsM3.setColorfulIcons(on);
+                        rebuildAfterSwitchAnimation();
+                    }));
+            loading.addView(quiet(Local.of("Пастельные круги с тёмным акцентом; при выключении — фигуры Material 3 с той же покраской")));
+        }
         if (!Version.LITE) {
             loading.addView(line());
             loading.addView(toggleRow("visibility_off", Local.of("Минималистичная лента"),
@@ -366,16 +371,11 @@ public class SettingsActivity extends Activity {
                 rebuildAfterSwitchAnimation();
             }));
             loading.addView(quiet(Local.of("Глянцевое стекло, блики, аква-переключатели и фон в духе Frutiger Aero")));
-            loading.addView(line());
-            loading.addView(actionRow("tune", Local.of("Настройки Frutiger Aero"),
-                    Local.of("Фон, пузыри, 3D-иконки и сила глянца"), this::showAeroSettings));
-            loading.addView(line());
-            loading.addView(actionRow("palette", Local.of("Пресет Frutiger Aero"),
-                    Local.of("Включить стиль, небесно-аква акцент и стеклянную панель"), () -> {
-                        FrutigerAero.applyPreset();
-                        markChanged();
-                        rebuild();
-                    }));
+            if (FrutigerAero.isEnabled()) {
+                loading.addView(line());
+                loading.addView(actionRow("tune", Local.of("Настройки Frutiger Aero"),
+                        Local.of("Фон, пузыри, 3D-иконки и сила глянца"), this::showAeroSettings));
+            }
         }
         column.addView(wrap(loading));
 
@@ -449,7 +449,6 @@ public class SettingsActivity extends Activity {
                 on -> Flags.set(Flags.KEY_NEW_PROFILE, on)));
         mine.addView(line());
         mine.addView(toggleRow("tune", Local.of("Раскладка профиля: аватар слева, карточки, кнопки"), ProfileM3.isEnabled(), ProfileM3::setEnabled));
-        mine.addView(preview("profile", DesignPreview.GRID));
         mine.addView(line());
         mine.addView(toggleRow("tune", Text.MD3_PROFILE, Md3.isOn(Md3.KEY_PROFILE), on -> Md3.set(Md3.KEY_PROFILE, on)));
         mine.addView(line());
@@ -521,8 +520,6 @@ public class SettingsActivity extends Activity {
             final int kind=i;
             rail.addView(liveToggleRow(railIcons[i],PANELS[i],panelShown(i),on->panelSet(kind,on)));
         }
-        rail.addView(preview("panels_top", DesignPreview.TOPBAR));
-        rail.addView(preview("panels_rail", DesignPreview.RAIL));
         rail.addView(caption(Text.RAIL_NOTE));
         column.addView(wrap(rail));
 
@@ -553,7 +550,6 @@ public class SettingsActivity extends Activity {
         video.addView(line());
         video.addView(liveToggleRow("timeline", Local.of("Волнистая линия видео (Material 3)"),
                 MD3Progress.on(), MD3Progress::set));
-        video.addView(preview("wave", DesignPreview.NAV));
 
         video.addView(line());
         video.addView(liveToggleRow("info", Text.ALWAYS_DATE, Dates.isEnabled(),
@@ -561,7 +557,6 @@ public class SettingsActivity extends Activity {
         video.addView(line());
         video.addView(liveToggleRow("language", Local.of("Страна видео у ника"), RegionFlag.isEnabled(),
                 RegionFlag::setEnabled));
-        video.addView(preview("author_flag", DesignPreview.AUTHOR));
         video.addView(line());
         String[] dateStyles = {"2 единицы: «2 мес. 3 дн. назад»", "1 единица: «3 дн. назад»", "Дата: 15.10.2026"};
         video.addView(actionRow("schedule", Local.of("Формат даты"), dateStyles[Dates.style()], () ->
@@ -569,7 +564,6 @@ public class SettingsActivity extends Activity {
                     Dates.setStyle(index);
                     rebuild();
                 }).show()));
-        video.addView(preview("author_format", DesignPreview.AUTHOR));
         video.addView(line());
         video.addView(toggleRow("hdr_off", Text.OWN_BRIGHTNESS, Brightness.isEnabled(), on -> {
             Brightness.setEnabled(on);
@@ -632,7 +626,6 @@ public class SettingsActivity extends Activity {
         if (Dim.isConfigured()) {
             burn.addView(line());
             burn.addView(slider("contrast", Text.DIM_HOW, Dim.strength(), 90, 0, "%", value -> Dim.setStrength(value)));
-            burn.addView(preview("dim", DesignPreview.DIM));
             burn.addView(line());
             burn.addView(toggleRow("visibility_off", Text.KEEP_BAR, NavBar.isKept(), NavBar::setKept));
         }
@@ -691,7 +684,6 @@ public class SettingsActivity extends Activity {
         messages.addView(toggleRow("chat", Local.of("Папки в личных сообщениях"), ChatFolders.enabled(), ChatFolders::setEnabled));
         messages.addView(line());
         messages.addView(toggleRow("tune", Text.MD3_INBOX, Md3.isOn(Md3.KEY_INBOX), on -> Md3.set(Md3.KEY_INBOX, on)));
-        messages.addView(preview("inbox", DesignPreview.INBOX));
         messages.addView(line());
         messages.addView(toggleRow("tune", Local.of("MD3 чат"), ChatM3.isEnabled(), ChatM3::setEnabled));
         messages.addView(line());
@@ -700,7 +692,6 @@ public class SettingsActivity extends Activity {
                     MessageTimes.setEnabled(on);
                     rebuildAfterSwitchAnimation();
                 }));
-        messages.addView(preview("chat", DesignPreview.CHAT));
         if (MessageTimes.enabled()) {
             messages.addView(line());
             messages.addView(actionRow("schedule", Local.of("Формат времени"), MessageTimes.formatName(), () -> {
@@ -2363,28 +2354,6 @@ public class SettingsActivity extends Activity {
 
     private void showAeroSettings() {
         Panel panel = Panel.with(this, skin, Local.of("Настройки Frutiger Aero"));
-        panel.text(Local.of("Каноническая палитра (тема + акцент + фон)"));
-        panel.view(actionRow("palette", Local.of("Vista Aero (Небо и стекло)"),
-                Local.of("Небесно-аква акцент и глубокий стеклянный синий"), () -> {
-                    FrutigerAero.applyCanonicalPalette(FrutigerAero.PALETTE_VISTA);
-                    markChanged();
-                    panel.close();
-                    rebuild();
-                }));
-        panel.view(actionRow("palette", Local.of("Windows 7 Emerald (Аврора)"),
-                Local.of("Изумрудно-аква акцент и фон северного сияния"), () -> {
-                    FrutigerAero.applyCanonicalPalette(FrutigerAero.PALETTE_EMERALD);
-                    markChanged();
-                    panel.close();
-                    rebuild();
-                }));
-        panel.view(actionRow("palette", Local.of("Aqua Classic (MSN 2007)"),
-                Local.of("Кобальтовый аква-акцент и глубокий океан"), () -> {
-                    FrutigerAero.applyCanonicalPalette(FrutigerAero.PALETTE_AQUA);
-                    markChanged();
-                    panel.close();
-                    rebuild();
-                }));
         panel.text(Local.of("Фон экрана настроек и профиля"));
         String[] backdrops = {
                 Local.of("Аква-небо"),

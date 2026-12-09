@@ -121,6 +121,10 @@ public final class TikTokSettingsM3 {
 
     // ------------------------------------------------------------- watching TikTok screens
 
+    private static final int MODE_MAIN = 0;
+    private static final int MODE_SETTINGS = 1;
+    private static final int MODE_SHEETS_ONLY = 2;
+
     static void watch(Activity activity) {
         if (activity == null || !isEnabled()) return;
         String name = activity.getClass().getName();
@@ -132,7 +136,9 @@ public final class TikTokSettingsM3 {
             return;
         }
         boolean isMain = lower.contains("mainactivity") || lower.endsWith(".main");
-        boolean isSettingsLike = !isMain && (lower.contains("setting")
+        boolean isChatRoom = lower.contains("chatroom") || lower.contains("conversation")
+                || lower.contains("chatdetail") || lower.contains("imchat");
+        boolean isSettingsLike = !isMain && !isChatRoom && (lower.contains("setting")
                 || lower.contains("display")
                 || lower.contains("dark")
                 || lower.contains("theme")
@@ -143,36 +149,54 @@ public final class TikTokSettingsM3 {
                 || lower.contains("accessibility")
                 || lower.contains("playback")
                 || lower.contains("language")
+                || lower.contains("translate")
                 || lower.contains("caption")
+                || lower.contains("comment")
+                || lower.contains("message")
+                || lower.contains("dm")
                 || lower.contains("creator")
                 || lower.contains("power")
                 || lower.contains("container")
                 || lower.contains("wellbeing")
-                || lower.contains("compliance"));
-        if (!isSettingsLike && !isMain) return;
+                || lower.contains("compliance")
+                || lower.contains("content")
+                || lower.contains("preference")
+                || lower.contains("family")
+                || lower.contains("safety")
+                || lower.contains("filter")
+                || lower.contains("manage")
+                || lower.contains("push")
+                || lower.contains("about")
+                || lower.contains("help")
+                || lower.contains("terms")
+                || lower.contains("support")
+                || lower.contains("offline")
+                || lower.contains("duet")
+                || lower.contains("stitch")
+                || lower.contains("mention"));
+
+        int mode = isMain ? MODE_MAIN : (isSettingsLike ? MODE_SETTINGS : MODE_SHEETS_ONLY);
 
         View decor = activity.getWindow() == null ? null : activity.getWindow().getDecorView();
         if (decor == null || decor.getTag(WATCH_TAG) != null) return;
         decor.setTag(WATCH_TAG, Boolean.TRUE);
-        Watcher watcher = new Watcher(activity, isSettingsLike);
+        Watcher watcher = new Watcher(activity, mode);
         decor.getViewTreeObserver().addOnGlobalLayoutListener(watcher);
-        if (!isSettingsLike) {
-            decor.getViewTreeObserver().addOnWindowFocusChangeListener(hasFocus -> {
-                if (!hasFocus && isEnabled()) {
-                    watcher.styleSheetsSoon();
-                }
-            });
-        }
+        decor.getViewTreeObserver().addOnWindowFocusChangeListener(hasFocus -> {
+            if (!hasFocus && isEnabled()) {
+                watcher.styleSheetsSoon();
+            }
+        });
     }
 
     private static final class Watcher implements ViewTreeObserver.OnGlobalLayoutListener {
         private final WeakReference<Activity> host;
-        private final boolean fullScreen;
+        private final int mode;
         private long lastRun;
 
-        Watcher(Activity activity, boolean fullScreen) {
+        Watcher(Activity activity, int mode) {
             this.host = new WeakReference<>(activity);
-            this.fullScreen = fullScreen;
+            this.mode = mode;
         }
 
         @Override
@@ -190,12 +214,16 @@ public final class TikTokSettingsM3 {
                 View content = decor.findViewById(android.R.id.content);
                 if (!(content instanceof ViewGroup)) return;
 
-                if (fullScreen) {
+                if (mode == MODE_SETTINGS) {
                     applySettingsWindow(activity, r);
                     styleSettingsTree((ViewGroup) content, r, 0);
-                } else {
-                    // MainActivity: style Profile side drawer AND open video long-press/share sheets
+                    styleOpenSheets(decor, r);
+                } else if (mode == MODE_MAIN) {
+                    // MainActivity: style Profile side drawer, Clear Display pills, and open sheets/dropdowns
                     findAndStyleDrawers((ViewGroup) content, r, 0);
+                    styleClearDisplayPills((ViewGroup) content, r);
+                    styleOpenSheets(decor, r);
+                } else {
                     styleOpenSheets(decor, r);
                 }
             } catch (Throwable ignored) {
@@ -229,6 +257,92 @@ public final class TikTokSettingsM3 {
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    /** Recolors translucent neutral-gray Clear Display bottom pills (✕ and ⏸ | 1×) in Monet tones. */
+    private static void styleClearDisplayPills(ViewGroup root, ProfileM3.Roles r) {
+        if (root == null || FrutigerAero.isEnabled()) return;
+        float unit = root.getResources().getDisplayMetrics().density;
+        int screenH = root.getResources().getDisplayMetrics().heightPixels;
+        int minY = Math.round(screenH * 0.76f);
+        View speedPill = findClearDisplaySpeedPill(root, unit, minY, 0);
+        if (speedPill == null) return;
+        int[] sLoc = new int[2];
+        speedPill.getLocationOnScreen(sLoc);
+        int bandY = sLoc[1];
+        int pillColor = (r.surfaceHighest & 0x00FFFFFF) | 0xEB000000;
+        recolorPillView(speedPill, pillColor, unit);
+        recolorNearbyClearExitPills(root, unit, bandY, pillColor, 0);
+    }
+
+    private static View findClearDisplaySpeedPill(View v, float unit, int minY, int depth) {
+        if (v == null || depth > 16 || v.getVisibility() != View.VISIBLE) return null;
+        if (v instanceof TextView) {
+            CharSequence cs = ((TextView) v).getText();
+            if (cs != null) {
+                String s = cs.toString().trim().toLowerCase(Locale.ROOT);
+                if (s.equals("1×") || s.equals("1x") || s.equals("1.0×") || s.equals("1.0x")
+                        || s.equals("1.5×") || s.equals("1.5x") || s.equals("2×") || s.equals("2x")
+                        || s.equals("2.0×") || s.equals("2.0x") || s.equals("0.5×") || s.equals("0.5x")) {
+                    int[] loc = new int[2];
+                    v.getLocationOnScreen(loc);
+                    if (loc[1] >= minY) {
+                        View cur = v;
+                        Object p = v.getParent();
+                        for (int hops = 0; hops < 3 && p instanceof ViewGroup; hops++) {
+                            ViewGroup pg = (ViewGroup) p;
+                            int pw = pg.getWidth(), ph = pg.getHeight();
+                            if (ph >= Math.round(28f * unit) && ph <= Math.round(58f * unit)
+                                    && pw >= Math.round(48f * unit) && pw <= Math.round(200f * unit)) {
+                                cur = pg;
+                            }
+                            p = pg.getParent();
+                        }
+                        return cur;
+                    }
+                }
+            }
+            return null;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View hit = findClearDisplaySpeedPill(g.getChildAt(i), unit, minY, depth + 1);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
+    private static void recolorNearbyClearExitPills(View v, float unit, int bandY, int pillColor, int depth) {
+        if (v == null || depth > 16 || v.getVisibility() != View.VISIBLE) return;
+        int w = v.getWidth(), h = v.getHeight();
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        if (Math.abs(loc[1] - bandY) <= Math.round(36f * unit)
+                && h >= Math.round(28f * unit) && h <= Math.round(58f * unit)
+                && w >= Math.round(28f * unit) && w <= Math.round(64f * unit)
+                && Math.abs(w - h) <= Math.round(12f * unit)
+                && v.getBackground() != null) {
+            recolorPillView(v, pillColor, unit);
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                recolorNearbyClearExitPills(g.getChildAt(i), unit, bandY, pillColor, depth + 1);
+            }
+        }
+    }
+
+    private static void recolorPillView(View v, int pillColor, float unit) {
+        if (v == null) return;
+        int sig = pillColor ^ 0x51C3;
+        Drawable bg = v.getBackground();
+        if (bg instanceof SheetCardDrawable && ((SheetCardDrawable) bg).sig == sig) return;
+        float radius = Math.max(v.getHeight() / 2f, 18f * unit);
+        v.setBackgroundTintList(null);
+        v.setBackground(new SheetCardDrawable(pillColor, radius, sig));
     }
 
     // ------------------------------------------------------------- Profile side drawer
@@ -558,7 +672,13 @@ public final class TikTokSettingsM3 {
                         || s.contains("лайки и сохранения") || s.contains("упоминания")
                         || s.contains("активность") || s.contains("комментарии")
                         || s.contains("субтитры и перевод") || s.contains("картинка в картинке")
-                        || s.contains("продвижение")) {
+                        || s.contains("продвижение")
+                        || s.contains("кто может видеть") || s.contains("только я")
+                        || s.contains("понравившиеся") || s.contains("все действия")
+                        || s.contains("новые подписчики") || s.contains("упоминания и отметки")
+                        || s.contains("системные уведомления") || s.contains("только вы")
+                        || s.contains("who can view") || s.contains("only me")
+                        || s.contains("liked videos") || s.contains("all activity")) {
                     hits[0]++;
                 }
             }
@@ -890,11 +1010,11 @@ public final class TikTokSettingsM3 {
     }
 
     private static ViewGroup findTopDropdownBody(ViewGroup g, int screenW, int screenH, int depth) {
-        if (g == null || depth > 10) return null;
+        if (g == null || depth > 12) return null;
         int w = g.getWidth(), h = g.getHeight();
         int[] loc = new int[2];
         g.getLocationOnScreen(loc);
-        if (w >= screenW * 0.85f && h >= screenH * 0.14f && h <= screenH * 0.55f && loc[1] < screenH * 0.25f) {
+        if (w >= screenW * 0.82f && h >= screenH * 0.10f && h <= screenH * 0.72f && loc[1] < screenH * 0.30f) {
             if (g.getBackground() != null) return g;
         }
         for (int i = 0; i < g.getChildCount(); i++) {
@@ -1121,7 +1241,7 @@ public final class TikTokSettingsM3 {
     // ------------------------------------------------------------- styling settings & drawers
 
     private static void styleSettingsTree(ViewGroup group, ProfileM3.Roles r, int depth) {
-        if (group == null || depth > 14 || group.getVisibility() != View.VISIBLE) return;
+        if (group == null || depth > 24 || group.getVisibility() != View.VISIBLE) return;
         // Never touch LotusTok's own injected SettingsRow banner
         if (group.getTag(SettingsRow.TAG) != null) return;
         float unit = group.getResources().getDisplayMetrics().density;
@@ -1216,15 +1336,24 @@ public final class TikTokSettingsM3 {
             int w = child.getWidth();
             if (h > 0 && h <= Math.round(3f * unit) && w > Math.round(100f * unit)) {
                 kind[i] = 3;
-            } else if (isMenuRowItem(child, unit)) {
+            } else if (isMenuRowItem(child, unit, inDrawer)) {
                 kind[i] = 1;
                 rowCount++;
             } else if (isSectionHeaderItem(child, unit)) {
                 kind[i] = 2;
             }
         }
-        int minRows = inDrawer ? 1 : 2;
-        if (rowCount < minRows) return null;
+        if (rowCount < 1) return null;
+
+        // Clear flat rounded card background on the section container so modular rows don't sit inside a second card frame
+        if (!inDrawer && !FrutigerAero.isEnabled()) {
+            Drawable gbg = group.getBackground();
+            if (gbg != null && !(gbg instanceof ModularRowDrawable)
+                    && (gbg instanceof GradientDrawable || gbg instanceof ColorDrawable)) {
+                group.setBackgroundTintList(null);
+                group.setBackgroundColor(Color.TRANSPARENT);
+            }
+        }
 
         for (int i = 0; i < count; i++) {
             View child = group.getChildAt(i);
@@ -1261,11 +1390,18 @@ public final class TikTokSettingsM3 {
         return kind;
     }
 
-    private static boolean isMenuRowItem(View view, float unit) {
+    private static boolean isMenuRowItem(View view, float unit, boolean inDrawer) {
         if (!(view instanceof ViewGroup)) return false;
+        String cn = view.getClass().getName().toLowerCase(Locale.US);
+        if (cn.contains("toolbar") || cn.contains("navbar") || cn.contains("actionbar")
+                || cn.contains("titlebar") || cn.contains("tuxnav") || cn.contains("recycler")
+                || cn.contains("scrollview")) {
+            return false;
+        }
         int h = view.getHeight();
         int w = view.getWidth();
-        if (h < Math.round(38f * unit) || h > Math.round(88f * unit)) return false;
+        int maxH = Math.round((inDrawer ? 110f : 220f) * unit);
+        if (h < Math.round(38f * unit) || h > maxH) return false;
         if (w < Math.round(160f * unit)) return false;
         ViewGroup vg = (ViewGroup) view;
         // Reject section wrapper containers that hold a vertical list of nested rows or a header + row
@@ -1273,19 +1409,48 @@ public final class TikTokSettingsM3 {
                 && ((android.widget.LinearLayout) vg).getOrientation() == android.widget.LinearLayout.VERTICAL
                 && vg.getChildCount() >= 2) {
             int subRows = 0;
+            int labeledBlocks = 0;
             for (int i = 0; i < vg.getChildCount(); i++) {
                 View c = vg.getChildAt(i);
                 if (c.getVisibility() == View.VISIBLE && c instanceof ViewGroup
-                        && c.getHeight() >= Math.round(36f * unit)
-                        && (findLeadingIcon((ViewGroup) c, unit, 0) != null || hasSwitchInside((ViewGroup) c, unit, 0))) {
-                    subRows++;
+                        && c.getHeight() >= Math.round(36f * unit)) {
+                    if (findLeadingIcon((ViewGroup) c, unit, 0) != null || hasSwitchInside((ViewGroup) c, unit, 0)) {
+                        subRows++;
+                    }
+                    if (!firstLabelText(c, 0).isEmpty()) {
+                        labeledBlocks++;
+                    }
                 }
             }
-            if (subRows >= 1) return false;
+            if (subRows >= 1 || labeledBlocks >= 2) return false;
         }
         String label = firstLabelText(vg, 0);
         if (label.isEmpty()) return false;
-        return findLeadingIcon(vg, unit, 0) != null || hasSwitchInside(vg, unit, 0);
+        if (findLeadingIcon(vg, unit, 0) != null || hasSwitchInside(vg, unit, 0)) return true;
+        if (!inDrawer) {
+            return vg.isClickable() || hasTrailingChevron(vg, unit, 0);
+        }
+        return false;
+    }
+
+    private static boolean hasTrailingChevron(ViewGroup row, float unit, int depth) {
+        if (depth > 4) return false;
+        int minLeft = row.getWidth() / 2;
+        int minPx = Math.round(10f * unit);
+        int maxPx = Math.round(32f * unit);
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View c = row.getChildAt(i);
+            if (c.getVisibility() != View.VISIBLE) continue;
+            if (c instanceof ImageView) {
+                int cw = c.getWidth(), ch = c.getHeight();
+                if (cw >= minPx && cw <= maxPx && ch >= minPx && ch <= maxPx && c.getLeft() >= minLeft) {
+                    return true;
+                }
+            } else if (c instanceof ViewGroup && hasTrailingChevron((ViewGroup) c, unit, depth + 1)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isSectionHeaderItem(View view, float unit) {
@@ -1406,35 +1571,61 @@ public final class TikTokSettingsM3 {
                 styleLeadingIcon(leading, r, stableIdx, unit);
                 centerChildVertically(leading);
             }
-            centerRowLabels(rowGroup);
+            centerRowLabels(rowGroup, leading);
         }
+    }
+
+    private static float viewCenterYIn(View child, ViewGroup ancestor) {
+        float y = child.getTop() + child.getHeight() / 2f;
+        Object p = child.getParent();
+        int guard = 0;
+        while (p instanceof View && p != ancestor && guard++ < 8) {
+            View pv = (View) p;
+            y += pv.getTop();
+            p = pv.getParent();
+        }
+        return y;
     }
 
     /**
      * Vertically centers single-line/title labels inside modular drawer/settings rows so expanding
      * the leading icon to a 38dp badge never leaves text pinned near the top edge of the card.
+     * Uses translationY as a reliable fallback when TikTok's custom TuxTextCell onLayout overrides LayoutParams.
      */
-    private static void centerRowLabels(ViewGroup row) {
+    private static void centerRowLabels(ViewGroup row, View leading) {
         if (row == null) return;
         List<TextView> labels = new ArrayList<>();
         collectVisibleTextViews(row, labels, 0);
+        int rowH = row.getHeight();
+        float targetY = (leading != null && leading.getHeight() > 0)
+                ? viewCenterYIn(leading, row)
+                : (rowH / 2f);
         for (TextView tv : labels) {
             int horiz = tv.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK;
             if (horiz == 0) horiz = Gravity.START;
             tv.setGravity(horiz | Gravity.CENTER_VERTICAL);
 
+            boolean stacked = false;
             View cur = tv;
             while (cur != null && cur != row) {
                 Object parentObj = cur.getParent();
                 if (!(parentObj instanceof ViewGroup)) break;
                 ViewGroup parent = (ViewGroup) parentObj;
                 if (hasVerticallyStackedTextSibling(parent, cur)) {
-                    // Title + subtitle stacked inside `parent`: leave siblings stacked, center `parent` instead
+                    stacked = true;
                     cur = parent;
                     continue;
                 }
                 centerChildVertically(cur);
                 cur = parent;
+            }
+            if (!stacked && rowH > 0 && tv.getHeight() > 0) {
+                float delta = targetY - viewCenterYIn(tv, row);
+                if (Math.abs(delta) > 1.5f && Math.abs(delta) < rowH * 0.45f) {
+                    tv.setTranslationY(delta);
+                } else {
+                    tv.setTranslationY(0f);
+                }
             }
         }
     }
