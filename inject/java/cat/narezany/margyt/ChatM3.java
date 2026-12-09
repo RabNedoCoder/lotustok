@@ -771,8 +771,8 @@ public final class ChatM3 {
                 }
             }
             box.setGravity(Gravity.CENTER);
-            int key = round ? r.tertiaryContainer ^ 1 : r.container;
-            dress(box, key, round ? fill(r.tertiaryContainer, corners(unit, 22f, 22f, 22f, 22f))
+            int key = round ? r.secondary ^ 1 : r.container;
+            dress(box, key, round ? fill(r.secondary, corners(unit, 22f, 22f, 22f, 22f))
                     : fill(r.container, corners(unit, 14f, 14f, 14f, 14f)));
             for (int k = 0; k < box.getChildCount(); k++) {
                 View part = box.getChildAt(k);
@@ -790,7 +790,7 @@ public final class ChatM3 {
                 int px = round ? dp(unit, 22f) : dp(unit, 20f);
                 size(icon, px, px);
                 margins(icon, 0, 0, 0, 0);
-                ((ImageView) icon).setColorFilter(round ? r.error : r.primary, PorterDuff.Mode.SRC_IN);
+                ((ImageView) icon).setColorFilter(round ? r.onSecondary : r.primary, PorterDuff.Mode.SRC_IN);
             }
             if (label instanceof TextView) write((TextView) label, 14f, r.ink, 600, 0f);
         }
@@ -884,32 +884,24 @@ public final class ChatM3 {
             }
         }
 
-        // the microphone: out of the field, 48dp, the clover on the primary colour; it turns round when there are words
+        // the right action button (`lfm`): clean tonal circle when idle (stickers/mic), primary pill when sending text
         if (mic != null && field != null) {
             {
                 size(mic, dp(unit, 48f), dp(unit, 48f));
                 margins(mic, dp(unit, 8f), 0, 0, 0);
-                Morph morph;
-                if (mic.getBackground() instanceof Morph) {
-                    morph = (Morph) mic.getBackground();
-                    morph.colour(r.primary);
-                } else {
-                    morph = new Morph(r.primary);
-                    mic.setBackground(morph);
-                }
+                EditText typed = edit instanceof ViewGroup && ((ViewGroup) edit).getChildCount() > 0
+                        && ((ViewGroup) edit).getChildAt(0) instanceof EditText ? (EditText) ((ViewGroup) edit).getChildAt(0) : null;
+                boolean hasText = typed != null && typed.getText().length() > 0;
+                int btnBg = hasText ? r.primary : r.high;
+                int btnInk = hasText ? r.onPrimary : r.ink;
+                dress(mic, btnBg ^ (hasText ? 17 : 19), pressed(btnInk, fill(btnBg, corners(unit, 24f, 24f, 24f, 24f))));
                 for (View one : new View[]{find(mic, "cvv")}) {
                     if (one != null) size(one, dp(unit, 48f), dp(unit, 48f));
                 }
                 for (int i = 0; i < ((ViewGroup) mic).getChildCount(); i++) {
                     View part = ((ViewGroup) mic).getChildAt(i);
                     size(part, dp(unit, 48f), dp(unit, 48f));
-                    tintAll(part, r.onPrimary, unit);
-                }
-                EditText typed = edit instanceof ViewGroup && ((ViewGroup) edit).getChildCount() > 0
-                        && ((ViewGroup) edit).getChildAt(0) instanceof EditText ? (EditText) ((ViewGroup) edit).getChildAt(0) : null;
-                if (typed != null) {
-                    typed.setTag(DONE, morph);
-                    morph.to(typed.getText().length() > 0 ? 1f : 0f);
+                    tintAll(part, btnInk, unit);
                 }
             }
         }
@@ -1003,7 +995,73 @@ public final class ChatM3 {
     }
 
     private static void messages(View chat, ProfileM3.Roles r, float unit) {
+        View rv = findRecycler(chat, 0);
+        if (rv instanceof ViewGroup) {
+            int screenW = chat.getResources().getDisplayMetrics().widthPixels;
+            discoverBubbles((ViewGroup) rv, unit, screenW, 0);
+        }
         styleAllCapturedBubbles(chat);
+    }
+
+    /**
+     * Walks visible items inside the chat RecyclerView so text message bubbles are ALWAYS styled
+     * even when TikTok creates them outside IMMessageBubbleUtils.setBackground().
+     */
+    private static void discoverBubbles(View v, float unit, int screenW, int depth) {
+        if (v == null || depth > 9 || v.getVisibility() != View.VISIBLE) return;
+        int w = v.getWidth(), h = v.getHeight();
+        if (depth >= 2 && w >= dp(unit, 28f) && w <= Math.round(screenW * 0.84f)
+                && h >= dp(unit, 28f) && h <= dp(unit, 560f)) {
+            Drawable bg = v.getBackground();
+            if (bg != null && !(bg instanceof android.graphics.drawable.ColorDrawable
+                    && android.graphics.Color.alpha(((android.graphics.drawable.ColorDrawable) bg).getColor()) == 0)) {
+                TextView primaryText = findPrimaryMessageText(v, unit, 0);
+                if (primaryText != null && !isReplyPreview(v, primaryText, unit)) {
+                    synchronized (BUBBLES) {
+                        BUBBLES.put(v, Boolean.TRUE);
+                    }
+                    return;
+                }
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                discoverBubbles(g.getChildAt(i), unit, screenW, depth + 1);
+            }
+        }
+    }
+
+    private static TextView findPrimaryMessageText(View v, float unit, int depth) {
+        if (v == null || depth > 3 || v.getVisibility() != View.VISIBLE) return null;
+        if (v instanceof TextView) {
+            TextView tv = (TextView) v;
+            CharSequence cs = tv.getText();
+            if (cs == null) return null;
+            String s = cs.toString().trim();
+            if (s.length() == 0) return null;
+            // Skip pure timestamps like 19:52:51 or 19:52
+            if (s.matches("^\\d{1,2}:\\d{2}(:\\d{2})?$")) return null;
+            float sp = tv.getTextSize() / unit;
+            if (sp >= 13.5f) return tv;
+            return null;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                TextView hit = findPrimaryMessageText(g.getChildAt(i), unit, depth + 1);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isReplyPreview(View container, TextView tv, float unit) {
+        // Reply quote pills sit above a message and have smaller muted text or "name: text" with <= 13.5sp
+        String cn = container.getClass().getName().toLowerCase(java.util.Locale.ROOT);
+        if (cn.contains("reply") || cn.contains("quote") || cn.contains("reaction")) return true;
+        float sp = tv.getTextSize() / unit;
+        return sp < 14.0f && container.getHeight() <= dp(unit, 36f);
     }
 
     private static void styleAllCapturedBubbles(View sampleHint) {
@@ -1043,8 +1101,9 @@ public final class ChatM3 {
 
         // Max gap accounts for MessageTimes's 20dp timestamp padding below each bubble
         int maxGap = dp(unit, 64f);
-        int outFill = r.dark ? r.primary : r.primaryContainer;
-        int outInk = r.dark ? r.onPrimary : r.onPrimaryContainer;
+        // Warm Monet primaryContainer/onPrimaryContainer for outgoing bubbles (matches M3 chat & avoids neon glare)
+        int outFill = r.primaryContainer;
+        int outInk = r.onPrimaryContainer;
         int inFill = r.high;
         int inInk = r.ink;
 

@@ -451,9 +451,21 @@ public final class TikTokSettingsM3 {
                     public void onGlobalLayout() {
                         if (!isEnabled()) return;
                         long now = SystemClock.uptimeMillis();
-                        if (now - lastRun < 100L) return;
+                        if (now - lastRun < 90L) return;
                         lastRun = now;
                         apply.run();
+                    }
+                });
+                winRoot.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                    private long lastDraw;
+                    @Override
+                    public boolean onPreDraw() {
+                        if (!isEnabled()) return true;
+                        long now = SystemClock.uptimeMillis();
+                        if (now - lastDraw < 180L) return true;
+                        lastDraw = now;
+                        apply.run();
+                        return true;
                     }
                 });
             }
@@ -626,8 +638,37 @@ public final class TikTokSettingsM3 {
         return -1;
     }
 
+    private static final class SheetCardDrawable extends GradientDrawable {
+        final int sig;
+        SheetCardDrawable(int color, float radius, int sig) {
+            this.sig = sig;
+            setColor(color);
+            setCornerRadius(radius);
+        }
+    }
+
+    private static boolean hasCardAncestor(View v) {
+        android.view.ViewParent p = v.getParent();
+        for (int hops = 0; hops < 5 && p instanceof View; hops++) {
+            if (Boolean.TRUE.equals(((View) p).getTag(SHEET_TAG))) return true;
+            p = p.getParent();
+        }
+        return false;
+    }
+
+    private static boolean recolorCardViewIfNeeded(View v, int color) {
+        String cn = v.getClass().getName();
+        if (!cn.contains("CardView")) return false;
+        try {
+            v.getClass().getMethod("setCardBackgroundColor", int.class).invoke(v, color);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private static void styleSheetTree(ViewGroup g, ProfileM3.Roles r, float unit, int sheetTop, int shareRowY, int depth) {
-        if (g == null || depth > 12 || g.getVisibility() != View.VISIBLE) return;
+        if (g == null || depth > 18 || g.getVisibility() != View.VISIBLE) return;
         int[] loc = new int[2];
         g.getLocationOnScreen(loc);
         int w = g.getWidth(), h = g.getHeight();
@@ -651,36 +692,36 @@ public final class TikTokSettingsM3 {
         // 2) Replace ALL clashing dark-gray / neutral card blocks & rows inside the sheet with unified Monet surfaceContainer
         int screenW = g.getResources().getDisplayMetrics().widthPixels;
         int screenH = g.getResources().getDisplayMetrics().heightPixels;
-        if (depth >= 1 && w >= screenW * 0.72f && h >= Math.round(38f * unit) && h < screenH * 0.65f
+        if (depth >= 1 && w >= screenW * 0.65f && h >= Math.round(32f * unit) && h < screenH * 0.72f
                 && !FrutigerAero.isEnabled()) {
+            boolean ancestorIsCard = hasCardAncestor(g);
+            if (recolorCardViewIfNeeded(g, ancestorIsCard ? Color.TRANSPARENT : r.container)) {
+                if (!ancestorIsCard) g.setTag(SHEET_TAG, Boolean.TRUE);
+            }
             Drawable bg = g.getBackground();
             if (bg != null && !(bg instanceof ModularRowDrawable)) {
-                boolean parentIsCard = g.getParent() instanceof View && Boolean.TRUE.equals(((View) g.getParent()).getTag(SHEET_TAG));
                 boolean isTransparentColor = bg instanceof ColorDrawable && Color.alpha(((ColorDrawable) bg).getColor()) == 0;
-                if (!isTransparentColor) {
+                int cardSig = r.container ^ (ancestorIsCard ? 1 : 2);
+                boolean alreadyMonet = (bg instanceof SheetCardDrawable && ((SheetCardDrawable) bg).sig == cardSig)
+                        || (ancestorIsCard && isTransparentColor);
+                if (!alreadyMonet && !isTransparentColor) {
                     boolean shouldRecolor = false;
                     if (bg instanceof ColorDrawable) {
                         int col = ((ColorDrawable) bg).getColor();
-                        shouldRecolor = Color.alpha(col) > 120 && isNeutralSurface(col);
+                        shouldRecolor = Color.alpha(col) > 80 && isNeutralSurface(col);
                     } else {
                         // Wide card or row container with GradientDrawable / StateListDrawable / RippleDrawable / ShapeDrawable
                         shouldRecolor = true;
                     }
                     if (shouldRecolor) {
-                        int cardSig = r.container ^ (parentIsCard ? 1 : 2);
-                        if (!Integer.valueOf(cardSig).equals(g.getTag(ROW_TAG))) {
-                            g.setTag(ROW_TAG, cardSig);
-                            g.setBackgroundTintList(null);
-                            if (parentIsCard) {
-                                // Already inside a styled Monet rounded card -> make row transparent so parent's 20dp corners show cleanly
-                                g.setBackgroundColor(Color.TRANSPARENT);
-                            } else {
-                                GradientDrawable card = new GradientDrawable();
-                                card.setColor(r.container);
-                                card.setCornerRadius(20f * unit);
-                                g.setBackground(card);
-                                g.setTag(SHEET_TAG, Boolean.TRUE);
-                            }
+                        g.setTag(ROW_TAG, cardSig);
+                        g.setBackgroundTintList(null);
+                        if (ancestorIsCard) {
+                            // Already inside a styled Monet rounded card -> make row transparent so parent's 20dp corners show cleanly
+                            g.setBackgroundColor(Color.TRANSPARENT);
+                        } else {
+                            g.setBackground(new SheetCardDrawable(r.container, 20f * unit, cardSig));
+                            g.setTag(SHEET_TAG, Boolean.TRUE);
                         }
                     }
                 }
@@ -732,6 +773,15 @@ public final class TikTokSettingsM3 {
             }
             if (c instanceof ViewGroup) {
                 styleSheetTree((ViewGroup) c, r, unit, sheetTop, shareRowY, depth + 1);
+            } else if (!FrutigerAero.isEnabled() && c.getWidth() >= screenW * 0.65f && c.getHeight() >= Math.round(32f * unit)) {
+                Drawable cbg = c.getBackground();
+                if (cbg instanceof ColorDrawable) {
+                    int col = ((ColorDrawable) cbg).getColor();
+                    if (Color.alpha(col) > 80 && isNeutralSurface(col)) {
+                        c.setBackgroundTintList(null);
+                        c.setBackgroundColor(hasCardAncestor(c) ? Color.TRANSPARENT : r.container);
+                    }
+                }
             }
         }
     }

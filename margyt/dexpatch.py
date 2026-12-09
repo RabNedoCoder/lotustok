@@ -62,6 +62,11 @@ PROFILE_CONTAINER="Lcom/ss/android/ugc/profile/platform/base/component/BaseConta
 MESSAGE_CLASSES=("Lcom/ss/android/ugc/aweme/im/sdk/chat/messagelist/skeleton/cell/IMSkeletonLayoutReusedUISlotAssem;","Lcom/ss/android/ugc/aweme/im/sdk/chat/messagelist/skeleton/cell/SkeletonLayoutReusedUISlotAssem;")
 TUX_SHEET_CLASS="Lcom/bytedance/tux/sheet/sheet/TuxSheet;"
 IM_BUBBLE_UTILS_CLASS="Lcom/ss/android/ugc/aweme/im/ui/gradient/IMMessageBubbleUtils;"
+APPLOG_UTILS_CLASS="Lcom/ss/android/common/lib/AppLogNewUtils;"
+APM_MONITOR_TOOL_CLASS="Lcom/bytedance/apm/agent/monitor/MonitorTool;"
+APM_AGENT_IMPL_CLASS="Lcom/bytedance/apm/impl/ApmAgentServiceImpl;"
+APPLOG_COLLECTOR_CLASS="Lcom/bytedance/applog/collector/Collector;"
+TELEMETRY_CLASSES=(APPLOG_UTILS_CLASS,APM_MONITOR_TOOL_CLASS,APM_AGENT_IMPL_CLASS,APPLOG_COLLECTOR_CLASS)
 PUSH_GUIDE="Lcom/ss/android/ugc/aweme/unifiedauth/push/UniAuthGuidePopupServiceImpl;"
 FRIENDS_RESPONSE="Lcom/ss/android/ugc/aweme/relation/model/FriendsListResponse;"
 COMMENT_IMAGE = "Lcom/ss/android/ugc/aweme/comment/model/CommentImageStruct;"
@@ -1087,6 +1092,36 @@ def rewrite_anchored(root: str) -> Dict[str, int]:
                     )
                     if hits:
                         counts["native im bubble"] = counts.get("native im bubble", 0) + hits
+            def block_void_method(pattern, label):
+                nonlocal text
+                def patch_tele(match):
+                    body = match.group(0)
+                    if "Telemetry;->block()Z" in body:
+                        return body
+                    def inject_guard(rm):
+                        n = int(rm.group(1))
+                        new_n = n + 1 if n < 16 else n
+                        return (
+                            f"    .registers {new_n}\n"
+                            "    invoke-static {}, Lcat/narezany/margyt/Telemetry;->block()Z\n"
+                            "    move-result v0\n"
+                            "    if-eqz v0, :margyt_tele_pass\n"
+                            "    return-void\n"
+                            "    :margyt_tele_pass"
+                        )
+                    changed, hits = re.subn(r"(?m)^    \.registers (\d+)", inject_guard, body, count=1)
+                    if hits:
+                        counts[label] = counts.get(label, 0) + 1
+                    return changed
+                text = re.sub(pattern, patch_tele, text)
+            if APPLOG_UTILS_CLASS in declaration:
+                block_void_method(r"(?ms)^\.method public static (?:onEventV3|LJ|LJFF|LJI)\([^\n]*\)V.*?^\.end method", "telemetry applog")
+            if APM_MONITOR_TOOL_CLASS in declaration:
+                block_void_method(r"(?ms)^\.method public static (?:monitor\w+|reportTraceTime)\([^\n]*\)V.*?^\.end method", "telemetry apm monitor")
+            if APM_AGENT_IMPL_CLASS in declaration:
+                block_void_method(r"(?ms)^\.method public (?:monitor\w+|reportLegacyMonitorLog)\([^\n]*\)V.*?^\.end method", "telemetry apm agent")
+            if APPLOG_COLLECTOR_CLASS in declaration:
+                block_void_method(r"(?ms)^\.method public (?:static LIZ|final onReceive)\([^\n]*\)V.*?^\.end method", "telemetry collector")
             if PUSH_GUIDE in declaration:
                 def push_guide(match):
                     body=match.group(0)
@@ -1683,7 +1718,7 @@ def carries_an_anchor(dex: bytes) -> bool:
             or b"Lcom/ss/android/ugc/aweme/feed/assem/videoauthorinfo/VideoAuthorInfoRelationAssem;" in dex
             or any(owner.encode() in dex for owner in RAIL_CLASSES)
             or PLAYER_CONTROLLER.encode() in dex
-            or any(owner.encode() in dex for owner in (REPOST_CLASS,AVATAR_CLASS,PROFILE_CONTAINER,PUSH_GUIDE,TUX_SHEET_CLASS,IM_BUBBLE_UTILS_CLASS)+MESSAGE_CLASSES)
+            or any(owner.encode() in dex for owner in (REPOST_CLASS,AVATAR_CLASS,PROFILE_CONTAINER,PUSH_GUIDE,TUX_SHEET_CLASS,IM_BUBBLE_UTILS_CLASS)+MESSAGE_CLASSES+TELEMETRY_CLASSES)
             or SPEED_TOUCH_CLASS.encode() in dex or SPEED_EDGE_CLASS.encode() in dex)
 
 
