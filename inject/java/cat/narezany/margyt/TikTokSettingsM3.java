@@ -21,6 +21,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.WindowManager;
 import android.widget.Checkable;
 import android.widget.ImageView;
 import android.widget.FrameLayout;
@@ -124,6 +125,7 @@ public final class TikTokSettingsM3 {
     private static final int MODE_MAIN = 0;
     private static final int MODE_SETTINGS = 1;
     private static final int MODE_SHEETS_ONLY = 2;
+    private static final int MODE_AUTO_SETTINGS = 3;
 
     static void watch(Activity activity) {
         if (activity == null || !isEnabled()) return;
@@ -136,46 +138,52 @@ public final class TikTokSettingsM3 {
             return;
         }
         boolean isMain = lower.contains("mainactivity") || lower.endsWith(".main");
-        boolean isChatRoom = lower.contains("chatroom") || lower.contains("conversation")
-                || lower.contains("chatdetail") || lower.contains("imchat");
-        boolean isSettingsLike = !isMain && !isChatRoom && (lower.contains("setting")
+        boolean isNonSettingsAppScreen = lower.contains("chatroom") || lower.contains("conversation")
+                || lower.contains("chatdetail") || lower.contains("imchat")
+                || lower.contains("inbox") || lower.contains("notice")
+                || lower.contains("notificationdetail") || lower.contains("notificationactivity")
+                || lower.contains("musnewnotification") || lower.contains("bulletin")
+                || lower.contains("detailactivity") || lower.contains("feedactivity")
+                || lower.contains("userprofile") || lower.contains("searchactivity")
+                || lower.contains("story") || lower.contains("publish") || lower.contains("gallery")
+                || lower.contains("album") || lower.contains("login") || lower.contains("signup")
+                || lower.contains("qrcode") || lower.contains("scan")
+                || lower.contains("sparkactivity") || lower.contains("crossplatform");
+        boolean isExplicitSettings = !isMain && (lower.contains("setting")
+                || lower.contains("privacy")
+                || lower.contains("tpsc")
                 || lower.contains("display")
                 || lower.contains("dark")
                 || lower.contains("theme")
-                || lower.contains("privacy")
-                || lower.contains("notification")
                 || lower.contains("security")
-                || lower.contains("account")
                 || lower.contains("accessibility")
                 || lower.contains("playback")
                 || lower.contains("language")
                 || lower.contains("translate")
                 || lower.contains("caption")
-                || lower.contains("comment")
-                || lower.contains("message")
-                || lower.contains("dm")
-                || lower.contains("creator")
-                || lower.contains("power")
-                || lower.contains("container")
                 || lower.contains("wellbeing")
                 || lower.contains("compliance")
-                || lower.contains("content")
                 || lower.contains("preference")
                 || lower.contains("family")
-                || lower.contains("safety")
-                || lower.contains("filter")
-                || lower.contains("manage")
-                || lower.contains("push")
-                || lower.contains("about")
-                || lower.contains("help")
-                || lower.contains("terms")
-                || lower.contains("support")
-                || lower.contains("offline")
-                || lower.contains("duet")
-                || lower.contains("stitch")
-                || lower.contains("mention"));
+                || lower.contains("commentsafety")
+                || lower.contains("commentfilter")
+                || lower.contains("pushsetting")
+                || lower.contains("notificationsetting")
+                || lower.contains("accountmanage")
+                || lower.contains("offline"));
 
-        int mode = isMain ? MODE_MAIN : (isSettingsLike ? MODE_SETTINGS : MODE_SHEETS_ONLY);
+        int mode;
+        if (isMain) {
+            mode = MODE_MAIN;
+        } else if (isExplicitSettings) {
+            mode = MODE_SETTINGS;
+        } else if (isNonSettingsAppScreen) {
+            mode = MODE_SHEETS_ONLY;
+        } else {
+            // Generic host/container activities (e.g. PowerActivity, HostActivity, FragmentActivity)
+            // get styled as settings ONLY if their actual view tree looks like a settings screen.
+            mode = MODE_AUTO_SETTINGS;
+        }
 
         View decor = activity.getWindow() == null ? null : activity.getWindow().getDecorView();
         if (decor == null || decor.getTag(WATCH_TAG) != null) return;
@@ -218,6 +226,13 @@ public final class TikTokSettingsM3 {
                     applySettingsWindow(activity, r);
                     styleSettingsTree((ViewGroup) content, r, 0);
                     styleOpenSheets(decor, r);
+                } else if (mode == MODE_AUTO_SETTINGS) {
+                    float unit = content.getResources().getDisplayMetrics().density;
+                    if (looksLikeSettingsScreen((ViewGroup) content, unit)) {
+                        applySettingsWindow(activity, r);
+                        styleSettingsTree((ViewGroup) content, r, 0);
+                    }
+                    styleOpenSheets(decor, r);
                 } else if (mode == MODE_MAIN) {
                     // MainActivity: style Profile side drawer, Clear Display pills, and open sheets/dropdowns
                     findAndStyleDrawers((ViewGroup) content, r, 0);
@@ -256,6 +271,56 @@ public final class TikTokSettingsM3 {
                 activity.getWindow().setNavigationBarColor(r.ground);
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Detects whether a generic host Activity is currently displaying a TikTok settings/preferences
+     * screen (switches or TuxTextCell-like rows, no large avatar/media feed list).
+     */
+    private static boolean looksLikeSettingsScreen(ViewGroup root, float unit) {
+        int[] stats = new int[4]; // [0]=switches, [1]=settingsRows, [2]=largeAvatarOrMedia, [3]=editOrSurface
+        scanSettingsScreenSignals(root, unit, 0, stats);
+        if (stats[2] >= 2 || stats[3] >= 1) return false;
+        return stats[0] >= 1 || stats[1] >= 2;
+    }
+
+    private static void scanSettingsScreenSignals(View v, float unit, int depth, int[] stats) {
+        if (v == null || depth > 18 || v.getVisibility() != View.VISIBLE) return;
+        if (stats[2] >= 2 || stats[3] >= 1) return;
+        if (v instanceof android.view.SurfaceView || v instanceof android.view.TextureView) {
+            stats[3]++;
+            return;
+        }
+        if (isSwitchControl(v, unit)) {
+            stats[0]++;
+            return;
+        }
+        if (v instanceof ImageView) {
+            int w = v.getWidth(), h = v.getHeight();
+            // Large circular/square avatar or video thumbnail (>= 44dp) -> feed / inbox / activity / profile list
+            if (w >= Math.round(44f * unit) && h >= Math.round(44f * unit)) {
+                stats[2]++;
+            }
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            String cn = vg.getClass().getName().toLowerCase(Locale.US);
+            boolean isRecycler = cn.contains("recyclerview");
+            boolean isLinear = vg instanceof LinearLayout
+                    && ((LinearLayout) vg).getOrientation() == LinearLayout.VERTICAL;
+            if (isRecycler || isLinear) {
+                for (int i = 0; i < vg.getChildCount(); i++) {
+                    View c = vg.getChildAt(i);
+                    if (c.getVisibility() == View.VISIBLE && isMenuRowItem(c, unit, false)) {
+                        stats[1]++;
+                    }
+                }
+            }
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                scanSettingsScreenSignals(vg.getChildAt(i), unit, depth + 1, stats);
+            }
         }
     }
 
@@ -614,6 +679,17 @@ public final class TikTokSettingsM3 {
         return out;
     }
 
+    private static boolean isOverlayWindow(View w) {
+        if (w == null) return false;
+        ViewGroup.LayoutParams lp = w.getLayoutParams();
+        if (!(lp instanceof WindowManager.LayoutParams)) return false;
+        int type = ((WindowManager.LayoutParams) lp).type;
+        // Strictly ignore Activity windows (TYPE_BASE_APPLICATION = 1) and system toasts
+        if (type <= WindowManager.LayoutParams.TYPE_BASE_APPLICATION) return false;
+        if (type == WindowManager.LayoutParams.TYPE_TOAST) return false;
+        return true;
+    }
+
     private static void styleOpenSheets(View mainDecor, ProfileM3.Roles r) {
         List<View> wins = openWindows();
         if (wins.size() <= 1) return;
@@ -621,6 +697,7 @@ public final class TikTokSettingsM3 {
             View w = wins.get(i);
             if (w == null || w == mainDecor || w.getVisibility() != View.VISIBLE) continue;
             if (!(w instanceof ViewGroup)) continue;
+            if (!isOverlayWindow(w)) continue;
             if (!isVideoActionSheet(w)) continue;
             styleVideoActionSheet((ViewGroup) w, r);
             if (w.getTag(WATCH_TAG) == null) {
@@ -670,15 +747,12 @@ public final class TikTokSettingsM3 {
                         || s.contains("автоматическая прокрутка") || s.contains("auto scroll")
                         || s.contains("почему это показано") || s.contains("скачать")
                         || s.contains("лайки и сохранения") || s.contains("упоминания")
-                        || s.contains("активность") || s.contains("комментарии")
                         || s.contains("субтитры и перевод") || s.contains("картинка в картинке")
                         || s.contains("продвижение")
                         || s.contains("кто может видеть") || s.contains("только я")
-                        || s.contains("понравившиеся") || s.contains("все действия")
-                        || s.contains("новые подписчики") || s.contains("упоминания и отметки")
-                        || s.contains("системные уведомления") || s.contains("только вы")
+                        || s.contains("все действия") || s.contains("только вы")
                         || s.contains("who can view") || s.contains("only me")
-                        || s.contains("liked videos") || s.contains("all activity")) {
+                        || s.contains("all activity")) {
                     hits[0]++;
                 }
             }
@@ -730,7 +804,9 @@ public final class TikTokSettingsM3 {
         if (shareRowY <= 0) shareRowY = sheetTop + Math.round(130f * unit);
 
         styleSheetTree(sheetBody, r, unit, sheetTop, shareRowY, 0);
-        replaceGraySheetRows(sheetBody, r, unit, shareRowY);
+        if (!isTopDropdown) {
+            replaceGraySheetRows(sheetBody, r, unit, shareRowY);
+        }
         styleSwitchesInside(sheetBody, r, unit, 0);
     }
 
@@ -924,7 +1000,7 @@ public final class TikTokSettingsM3 {
                     break;
                 }
             }
-            if (!hasChildRow && findRowLabel(g, 0) != null) {
+            if (!hasChildRow && findRowLabel(g, 0) != null && isSimpleSheetActionRow(g, unit)) {
                 out.add(g);
                 return;
             }
@@ -932,6 +1008,28 @@ public final class TikTokSettingsM3 {
         for (int i = 0; i < g.getChildCount(); i++) {
             collectActionRows(g.getChildAt(i), unit, screenW, shareRowY, depth + 1, out);
         }
+    }
+
+    private static boolean isSimpleSheetActionRow(ViewGroup row, float unit) {
+        List<TextView> texts = new ArrayList<>();
+        collectVisibleTextViews(row, texts, 0);
+        if (texts.size() != 1) return false;
+        return !hasLargeAvatarOrButton(row, unit, 0);
+    }
+
+    private static boolean hasLargeAvatarOrButton(View v, float unit, int depth) {
+        if (v == null || depth > 5 || v.getVisibility() != View.VISIBLE) return false;
+        if (v instanceof android.widget.Button && !(v instanceof Checkable)) return true;
+        if (v instanceof ImageView && v.getWidth() >= Math.round(36f * unit) && v.getHeight() >= Math.round(36f * unit)) {
+            return true;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (hasLargeAvatarOrButton(g.getChildAt(i), unit, depth + 1)) return true;
+            }
+        }
+        return false;
     }
 
     private static boolean containsInteractiveControl(View v, float unit, int depth) {
@@ -1256,13 +1354,17 @@ public final class TikTokSettingsM3 {
             }
         }
 
-        styleListContainerIfApplicable(group, r, unit, false);
+        if (isSectionHeaderItem(group, unit)) {
+            tintHeaderTexts(group, r.primary, 0);
+        }
+        int[] styledKinds = styleListContainerIfApplicable(group, r, unit, false);
 
         int count = group.getChildCount();
         for (int i = 0; i < count; i++) {
             View child = group.getChildAt(i);
             if (child.getVisibility() != View.VISIBLE) continue;
             if (child.getTag(SettingsRow.TAG) != null) continue;
+            if (styledKinds != null && i < styledKinds.length && styledKinds[i] != 0) continue;
             if (isSwitchControl(child, unit)) {
                 styleSwitch(child, r, unit);
             } else if (child instanceof ViewGroup) {
@@ -1345,13 +1447,21 @@ public final class TikTokSettingsM3 {
         }
         if (rowCount < 1) return null;
 
-        // Clear flat rounded card background on the section container so modular rows don't sit inside a second card frame
+        // Clear flat rounded card background on the section container (and immediate wrapper) so modular rows don't sit inside a second card frame
         if (!inDrawer && !FrutigerAero.isEnabled()) {
             Drawable gbg = group.getBackground();
-            if (gbg != null && !(gbg instanceof ModularRowDrawable)
-                    && (gbg instanceof GradientDrawable || gbg instanceof ColorDrawable)) {
+            if (gbg != null && !(gbg instanceof ModularRowDrawable)) {
                 group.setBackgroundTintList(null);
                 group.setBackgroundColor(Color.TRANSPARENT);
+            }
+            if (group.getParent() instanceof ViewGroup) {
+                ViewGroup pg = (ViewGroup) group.getParent();
+                if (pg.getChildCount() == 1 && pg.getBackground() != null
+                        && !(pg.getBackground() instanceof ModularRowDrawable)
+                        && pg.getHeight() < pg.getResources().getDisplayMetrics().heightPixels * 0.85f) {
+                    pg.setBackgroundTintList(null);
+                    pg.setBackgroundColor(Color.TRANSPARENT);
+                }
             }
         }
 
@@ -1404,25 +1514,27 @@ public final class TikTokSettingsM3 {
         if (h < Math.round(38f * unit) || h > maxH) return false;
         if (w < Math.round(160f * unit)) return false;
         ViewGroup vg = (ViewGroup) view;
-        // Reject section wrapper containers that hold a vertical list of nested rows or a header + row
+        // Reject section wrapper containers that hold multiple nested rows or a section header + row
         if (vg instanceof android.widget.LinearLayout
                 && ((android.widget.LinearLayout) vg).getOrientation() == android.widget.LinearLayout.VERTICAL
                 && vg.getChildCount() >= 2) {
             int subRows = 0;
-            int labeledBlocks = 0;
+            boolean hasLeadingHeader = false;
             for (int i = 0; i < vg.getChildCount(); i++) {
                 View c = vg.getChildAt(i);
-                if (c.getVisibility() == View.VISIBLE && c instanceof ViewGroup
-                        && c.getHeight() >= Math.round(36f * unit)) {
-                    if (findLeadingIcon((ViewGroup) c, unit, 0) != null || hasSwitchInside((ViewGroup) c, unit, 0)) {
+                if (c.getVisibility() != View.VISIBLE) continue;
+                if (subRows == 0 && isSectionHeaderItem(c, unit)) {
+                    hasLeadingHeader = true;
+                }
+                if (c instanceof ViewGroup && c.getHeight() >= Math.round(36f * unit)) {
+                    if (findLeadingIcon((ViewGroup) c, unit, 0) != null
+                            || hasSwitchInside((ViewGroup) c, unit, 0)
+                            || (!inDrawer && hasTrailingChevron((ViewGroup) c, unit, 0))) {
                         subRows++;
-                    }
-                    if (!firstLabelText(c, 0).isEmpty()) {
-                        labeledBlocks++;
                     }
                 }
             }
-            if (subRows >= 1 || labeledBlocks >= 2) return false;
+            if (subRows >= 2 || (hasLeadingHeader && subRows >= 1)) return false;
         }
         String label = firstLabelText(vg, 0);
         if (label.isEmpty()) return false;
@@ -1434,19 +1546,27 @@ public final class TikTokSettingsM3 {
     }
 
     private static boolean hasTrailingChevron(ViewGroup row, float unit, int depth) {
-        if (depth > 4) return false;
-        int minLeft = row.getWidth() / 2;
+        int[] rowLoc = new int[2];
+        row.getLocationOnScreen(rowLoc);
+        int minScreenX = rowLoc[0] + row.getWidth() / 2;
+        return hasTrailingChevronAt(row, unit, minScreenX, 0);
+    }
+
+    private static boolean hasTrailingChevronAt(ViewGroup g, float unit, int minScreenX, int depth) {
+        if (depth > 5) return false;
         int minPx = Math.round(10f * unit);
         int maxPx = Math.round(32f * unit);
-        for (int i = 0; i < row.getChildCount(); i++) {
-            View c = row.getChildAt(i);
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
             if (c.getVisibility() != View.VISIBLE) continue;
             if (c instanceof ImageView) {
                 int cw = c.getWidth(), ch = c.getHeight();
-                if (cw >= minPx && cw <= maxPx && ch >= minPx && ch <= maxPx && c.getLeft() >= minLeft) {
-                    return true;
+                if (cw >= minPx && cw <= maxPx && ch >= minPx && ch <= maxPx) {
+                    int[] loc = new int[2];
+                    c.getLocationOnScreen(loc);
+                    if (loc[0] >= minScreenX) return true;
                 }
-            } else if (c instanceof ViewGroup && hasTrailingChevron((ViewGroup) c, unit, depth + 1)) {
+            } else if (c instanceof ViewGroup && hasTrailingChevronAt((ViewGroup) c, unit, minScreenX, depth + 1)) {
                 return true;
             }
         }
@@ -2099,8 +2219,48 @@ public final class TikTokSettingsM3 {
         }
     }
 
+    private static boolean tuxTintInit;
+    private static Method tuxSetTintM;
+
+    private static void forcePainterOpaqueInk(Object painter, int ink) {
+        if (painter == null) return;
+        try {
+            Drawable dr = null;
+            for (Class<?> c = painter.getClass(); c != null && c != Object.class && dr == null; c = c.getSuperclass()) {
+                for (Field f : c.getDeclaredFields()) {
+                    if (Drawable.class.isAssignableFrom(f.getType())) {
+                        f.setAccessible(true);
+                        Object v = f.get(painter);
+                        if (v instanceof Drawable) {
+                            dr = (Drawable) v;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (dr == null) return;
+            dr.setAlpha(255);
+            if ("com.bytedance.tux.drawable.TuxIconDrawable".equals(dr.getClass().getName())) {
+                if (!tuxTintInit) {
+                    tuxTintInit = true;
+                    try {
+                        tuxSetTintM = dr.getClass().getMethod("LJFF", int.class);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (tuxSetTintM != null) {
+                    tuxSetTintM.invoke(dr, ink);
+                    dr.setAlpha(255);
+                    return;
+                }
+            }
+            dr.setColorFilter(ink, PorterDuff.Mode.SRC_IN);
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** Deep saturated dark icon ink matching the pastel circular badge. */
-    public static long composeIconTint(Object titleObj) {
+    public static long composeIconTint(Object painter, Object titleObj) {
         if (!isEnabled()) {
             initComposeHooks();
             return composeColorUnspecified;
@@ -2108,10 +2268,15 @@ public final class TikTokSettingsM3 {
         try {
             ProfileM3.Roles r = currentRoles();
             int[] pair = badgeColors(r, composeBadgeIndex(titleObj));
+            forcePainterOpaqueInk(painter, pair[1]);
             return toComposeColor(pair[1]);
         } catch (Throwable ignored) {
             return composeColorUnspecified;
         }
+    }
+
+    public static long composeIconTint(Object titleObj) {
+        return composeIconTint(null, titleObj);
     }
 
     /** Monet primary color for Compose settings section headers ("Активность", "Аккаунт", etc.). */

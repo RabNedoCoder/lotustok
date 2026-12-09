@@ -1893,7 +1893,7 @@ def rewrite_compose_settings_m3(root: str, dex: Optional[bytes] = None) -> Dict[
                     "    move-result-object v8\n\n"
                     "    check-cast v8, LX/0M8X;\n\n"
                     "    move-object/from16 v25, v8\n\n"
-                    "    invoke-static {v11}, %s->composeIconTint(Ljava/lang/Object;)J\n\n"
+                    "    invoke-static {v15, v11}, %s->composeIconTint(Ljava/lang/Object;Ljava/lang/Object;)J\n\n"
                     "    move-result-wide v26\n\n" % (SETTINGS_M3_CLASS, SETTINGS_M3_CLASS)
                     + icon_target,
                     1,
