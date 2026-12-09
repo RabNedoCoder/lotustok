@@ -608,208 +608,187 @@ public final class TikTokSettingsM3 {
     /**
      * Finds every standard icon+label action row below "Поделиться" in the bottom sheet
      * (e.g. Неинтересно, Жалоба, Очистить экран, Субтитры и перевод, Картинка в картинке)
-     * and covers TikTok's custom #2C2C2C TuxCell with our own opaque Material 3 Expressive row.
-     * The overlay is non-clickable so TikTok's original OnClickListener fires natively.
+     * and paints our own opaque Material 3 Expressive row via View.setForeground(Drawable).
+     * Never mutates ViewGroup children or LayoutParams -> zero RecyclerView/ConstraintLayout crashes,
+     * while 100% covering TikTok's #2C2C2C background and keeping native click handling intact.
      */
     private static void replaceGraySheetRows(ViewGroup sheetBody, ProfileM3.Roles r, float unit, int shareRowY) {
-        if (sheetBody == null || FrutigerAero.isEnabled()) return;
-        int screenW = sheetBody.getResources().getDisplayMetrics().widthPixels;
-        List<ViewGroup> rows = new ArrayList<>();
-        collectActionRows(sheetBody, unit, screenW, shareRowY, 0, rows);
-        if (rows.isEmpty()) return;
+        if (sheetBody == null || FrutigerAero.isEnabled() || Build.VERSION.SDK_INT < 23) return;
+        try {
+            int screenW = sheetBody.getResources().getDisplayMetrics().widthPixels;
+            List<ViewGroup> rows = new ArrayList<>();
+            collectActionRows(sheetBody, unit, screenW, shareRowY, 0, rows);
+            if (rows.isEmpty()) return;
 
-        // Sort top-to-bottom so we can assign authentic M3 grouped corners (top/middle/bottom/single)
-        java.util.Collections.sort(rows, (a, b) -> {
-            int[] la = new int[2], lb = new int[2];
-            a.getLocationOnScreen(la);
-            b.getLocationOnScreen(lb);
-            return Integer.compare(la[1], lb[1]);
-        });
+            java.util.Collections.sort(rows, (a, b) -> {
+                int[] la = new int[2], lb = new int[2];
+                a.getLocationOnScreen(la);
+                b.getLocationOnScreen(lb);
+                return Integer.compare(la[1], lb[1]);
+            });
 
-        int count = rows.size();
-        int[] tops = new int[count];
-        int[] bottoms = new int[count];
-        for (int i = 0; i < count; i++) {
-            int[] loc = new int[2];
-            rows.get(i).getLocationOnScreen(loc);
-            tops[i] = loc[1];
-            bottoms[i] = loc[1] + rows.get(i).getHeight();
-        }
-        int groupGap = Math.round(10f * unit);
-
-        for (int i = 0; i < count; i++) {
-            ViewGroup row = rows.get(i);
-            boolean hasPrev = i > 0 && (tops[i] - bottoms[i - 1]) <= groupGap;
-            boolean hasNext = i + 1 < count && (tops[i + 1] - bottoms[i]) <= groupGap;
-            float big = 20f * unit;
-            float small = 0f;
-            float topR = hasPrev ? small : big;
-            float botR = hasNext ? small : big;
-            float[] radii = new float[] {topR, topR, topR, topR, botR, botR, botR, botR};
-
-            // If this row contains a Switch or multiple speed buttons, just give it a clean Monet background
-            if (containsInteractiveControl(row, unit, 0)) {
-                int sig = r.container ^ (hasPrev ? 1 : 0) ^ (hasNext ? 2 : 0) ^ 0x55;
-                if (!(row.getBackground() instanceof SheetCardDrawable) || ((SheetCardDrawable) row.getBackground()).sig != sig) {
-                    GradientDrawable bg = new SheetCardDrawable(r.container, 0f, sig);
-                    bg.setCornerRadii(radii);
-                    row.setBackgroundTintList(null);
-                    row.setBackground(bg);
-                }
-                continue;
+            int count = rows.size();
+            int[] tops = new int[count];
+            int[] bottoms = new int[count];
+            for (int i = 0; i < count; i++) {
+                int[] loc = new int[2];
+                rows.get(i).getLocationOnScreen(loc);
+                tops[i] = loc[1];
+                bottoms[i] = loc[1] + rows.get(i).getHeight();
             }
+            int groupGap = Math.round(10f * unit);
+            float scaledDensity = sheetBody.getResources().getDisplayMetrics().scaledDensity;
 
-            // Standard icon+label action row: mount our own opaque M3 Expressive overlay directly on top
-            TextView labelView = findRowLabel(row, 0);
-            if (labelView == null) continue;
-            CharSequence labelText = labelView.getText();
-            if (labelText == null || labelText.toString().trim().length() == 0) continue;
-            ImageView iconView = findRowIcon(row, unit, 0);
+            for (int i = 0; i < count; i++) {
+                ViewGroup row = rows.get(i);
+                boolean hasPrev = i > 0 && (tops[i] - bottoms[i - 1]) <= groupGap;
+                boolean hasNext = i + 1 < count && (tops[i + 1] - bottoms[i]) <= groupGap;
+                float big = 20f * unit;
+                float small = 0f;
+                float topR = hasPrev ? small : big;
+                float botR = hasNext ? small : big;
+                float[] radii = new float[] {topR, topR, topR, topR, botR, botR, botR, botR};
 
-            int sig = r.container ^ (r.ink * 31) ^ labelText.toString().hashCode()
-                    ^ (hasPrev ? 1 : 0) ^ (hasNext ? 2 : 0);
-
-            M3SheetRowOverlay overlay = null;
-            for (int k = 0; k < row.getChildCount(); k++) {
-                View ch = row.getChildAt(k);
-                if (ch instanceof M3SheetRowOverlay) {
-                    overlay = (M3SheetRowOverlay) ch;
-                    break;
+                // If this row contains a Switch or playback speed chips, only style its background (don't cover interactive controls)
+                if (containsInteractiveControl(row, unit, 0)) {
+                    if (row.getForeground() instanceof M3SheetRowDrawable) {
+                        row.setForeground(null);
+                    }
+                    int sig = r.container ^ (hasPrev ? 1 : 0) ^ (hasNext ? 2 : 0) ^ 0x55;
+                    if (!(row.getBackground() instanceof SheetCardDrawable) || ((SheetCardDrawable) row.getBackground()).sig != sig) {
+                        GradientDrawable bg = new SheetCardDrawable(r.container, 0f, sig);
+                        bg.setCornerRadii(radii);
+                        row.setBackgroundTintList(null);
+                        row.setBackground(bg);
+                    }
+                    continue;
                 }
-            }
-            if (overlay == null) {
-                overlay = new M3SheetRowOverlay(row.getContext(), unit);
-                overlay.setTag(OVERLAY_TAG, Boolean.TRUE);
-                overlay.setClickable(false);
-                overlay.setFocusable(false);
-                // Cover the entire row cleanly regardless of parent layout type (FrameLayout / ConstraintLayout / LinearLayout)
-                ViewGroup.LayoutParams lp;
-                if (row instanceof LinearLayout) {
-                    // For LinearLayout, hide original children & fill with our M3 row
-                    for (int k = 0; k < row.getChildCount(); k++) {
-                        View ch = row.getChildAt(k);
-                        ch.setVisibility(View.GONE);
+
+                TextView labelView = findRowLabel(row, 0);
+                if (labelView == null) continue;
+                CharSequence labelText = labelView.getText();
+                if (labelText == null || labelText.toString().trim().length() == 0) continue;
+                ImageView iconView = findRowIcon(row, unit, 0);
+
+                int sig = r.container ^ (r.ink * 31) ^ labelText.toString().hashCode()
+                        ^ (hasPrev ? 1 : 0) ^ (hasNext ? 2 : 0);
+
+                Drawable curFg = row.getForeground();
+                if (curFg instanceof M3SheetRowDrawable && ((M3SheetRowDrawable) curFg).sig == sig) {
+                    continue;
+                }
+
+                Drawable iconDr = null;
+                if (iconView != null && iconView.getDrawable() != null) {
+                    try {
+                        Drawable.ConstantState cs = iconView.getDrawable().getConstantState();
+                        iconDr = cs != null ? cs.newDrawable(row.getResources()).mutate() : iconView.getDrawable();
+                    } catch (Throwable ignored) {
                     }
-                    lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-                } else {
-                    for (int k = 0; k < row.getChildCount(); k++) {
-                        View ch = row.getChildAt(k);
-                        ch.setAlpha(0f);
-                    }
-                    lp = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
                 }
                 row.setBackgroundTintList(null);
                 row.setBackgroundColor(Color.TRANSPARENT);
-                row.addView(overlay, lp);
-                final M3SheetRowOverlay mounted = overlay;
-                row.addOnLayoutChangeListener((v, l, t, r2, b, ol, ot, or2, ob) -> {
-                    int w2 = r2 - l, h2 = b - t;
-                    if (w2 > 0 && h2 > 0 && (mounted.getWidth() != w2 || mounted.getHeight() != h2)) {
-                        mounted.measure(
-                                View.MeasureSpec.makeMeasureSpec(w2, View.MeasureSpec.EXACTLY),
-                                View.MeasureSpec.makeMeasureSpec(h2, View.MeasureSpec.EXACTLY));
-                        mounted.layout(0, 0, w2, h2);
-                    }
-                });
+                row.setForeground(new M3SheetRowDrawable(
+                        sig, r.container, r.ink, radii, iconDr, labelText.toString(), hasNext, unit, scaledDensity));
             }
-            if (!Integer.valueOf(sig).equals(overlay.getTag(ROW_TAG))) {
-                overlay.setTag(ROW_TAG, sig);
-                Drawable iconDr = null;
-                if (iconView != null && iconView.getDrawable() != null) {
-                    Drawable.ConstantState cs = iconView.getDrawable().getConstantState();
-                    iconDr = cs != null ? cs.newDrawable(row.getResources()).mutate() : iconView.getDrawable();
-                }
-                overlay.bind(r.container, r.ink, radii, iconDr, labelText, hasNext);
-            }
-            // Ensure overlay fills row bounds even inside ConstraintLayout/RelativeLayout
-            int rw = row.getWidth(), rh = row.getHeight();
-            if (rw > 0 && rh > 0 && (overlay.getWidth() != rw || overlay.getHeight() != rh)) {
-                overlay.measure(
-                        View.MeasureSpec.makeMeasureSpec(rw, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(rh, View.MeasureSpec.EXACTLY));
-                overlay.layout(0, 0, rw, rh);
-            }
+        } catch (Throwable ignored) {
         }
     }
 
-    private static final class M3SheetRowOverlay extends LinearLayout {
-        private final ImageView icon;
-        private final TextView label;
+    private static final class M3SheetRowDrawable extends Drawable {
+        final int sig;
+        private final float[] radii;
+        private final Drawable iconDr;
+        private final String text;
+        private final boolean drawDivider;
         private final float unit;
-        private final android.graphics.Paint dividerPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private boolean drawDivider;
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.text.TextPaint textPaint = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path clipPath = new Path();
+        private final RectF boundsF = new RectF();
 
-        M3SheetRowOverlay(Context context, float unit) {
-            super(context);
+        M3SheetRowDrawable(int sig, int fillCol, int inkCol, float[] radii, Drawable iconDr,
+                           String text, boolean drawDivider, float unit, float scaledDensity) {
+            this.sig = sig;
+            this.radii = radii;
+            this.iconDr = iconDr;
+            this.text = text;
+            this.drawDivider = drawDivider;
             this.unit = unit;
-            setOrientation(HORIZONTAL);
-            setGravity(Gravity.CENTER_VERTICAL);
-            setWillNotDraw(false);
-            int padH = Math.round(18f * unit);
-            setPadding(padH, 0, padH, 0);
-
-            icon = new ImageView(context);
-            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int iconPx = Math.round(22f * unit);
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(iconPx, iconPx);
-            ilp.rightMargin = Math.round(14f * unit);
-            addView(icon, ilp);
-
-            label = new TextView(context);
-            label.setSingleLine(true);
-            label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15.5f);
-            label.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 500, false));
-            addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        }
-
-        void bind(int fillCol, int inkCol, float[] radii, Drawable iconDr, CharSequence text, boolean divider) {
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(fillCol);
-            bg.setCornerRadii(radii);
-            setBackground(bg);
-            if (iconDr != null) {
-                icon.setVisibility(View.VISIBLE);
-                icon.setImageDrawable(iconDr);
-                icon.setColorFilter(inkCol, PorterDuff.Mode.SRC_IN);
-            } else {
-                icon.setVisibility(View.GONE);
-            }
-            label.setText(text);
-            label.setTextColor(inkCol);
+            fillPaint.setColor(fillCol);
+            fillPaint.setStyle(Paint.Style.FILL);
+            textPaint.setColor(inkCol);
+            textPaint.setTextSize(15.5f * scaledDensity);
+            textPaint.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 500, false));
             dividerPaint.setColor((inkCol & 0x00FFFFFF) | 0x16000000);
-            drawDivider = divider;
-            invalidate();
+            if (this.iconDr != null) {
+                this.iconDr.setColorFilter(inkCol, PorterDuff.Mode.SRC_IN);
+            }
         }
 
         @Override
-        protected void dispatchDraw(android.graphics.Canvas canvas) {
-            super.dispatchDraw(canvas);
-            if (drawDivider && getWidth() > 0 && getHeight() > 0) {
-                float y = getHeight() - 0.5f * unit;
-                canvas.drawRect(Math.round(54f * unit), y, getWidth() - Math.round(16f * unit), getHeight(), dividerPaint);
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.width() <= 0 || b.height() <= 0) return;
+            boundsF.set(b);
+            clipPath.rewind();
+            clipPath.addRoundRect(boundsF, radii, Path.Direction.CW);
+            canvas.drawPath(clipPath, fillPaint);
+
+            float textLeft;
+            if (iconDr != null) {
+                int iconPx = Math.round(22f * unit);
+                int ix = b.left + Math.round(18f * unit);
+                int iy = b.top + (b.height() - iconPx) / 2;
+                iconDr.setBounds(ix, iy, ix + iconPx, iy + iconPx);
+                iconDr.draw(canvas);
+                textLeft = b.left + Math.round(54f * unit);
+            } else {
+                textLeft = b.left + Math.round(18f * unit);
+            }
+
+            float availW = Math.max(0f, b.right - Math.round(18f * unit) - textLeft);
+            if (availW > 0f && text != null) {
+                CharSequence drawn = android.text.TextUtils.ellipsize(
+                        text, textPaint, availW, android.text.TextUtils.TruncateAt.END);
+                Paint.FontMetrics fm = textPaint.getFontMetrics();
+                float ty = b.top + (b.height() - (fm.descent - fm.ascent)) / 2f - fm.ascent;
+                canvas.drawText(drawn, 0, drawn.length(), textLeft, ty, textPaint);
+            }
+
+            if (drawDivider) {
+                float y = b.bottom - 0.5f * unit;
+                canvas.drawRect(b.left + Math.round(54f * unit), y, b.right - Math.round(16f * unit), b.bottom, dividerPaint);
             }
         }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter cf) {}
+        @Override public int getOpacity() { return PixelFormat.OPAQUE; }
     }
 
     private static void collectActionRows(View v, float unit, int screenW, int shareRowY, int depth, List<ViewGroup> out) {
-        if (v == null || depth > 26 || v.getVisibility() != View.VISIBLE || v instanceof M3SheetRowOverlay) return;
+        if (v == null || depth > 26 || v.getVisibility() != View.VISIBLE) return;
         if (!(v instanceof ViewGroup)) return;
         ViewGroup g = (ViewGroup) v;
+        String cn = g.getClass().getName().toLowerCase(Locale.ROOT);
+        boolean isScrollOrList = cn.contains("recycler") || cn.contains("scroll") || cn.contains("viewpager") || cn.contains("listview");
+
         int w = g.getWidth(), h = g.getHeight();
         int[] loc = new int[2];
         g.getLocationOnScreen(loc);
 
-        // An individual action row is below the Share row, full card width, and 44dp..76dp tall
-        if (loc[1] > shareRowY + Math.round(36f * unit)
+        if (!isScrollOrList
+                && loc[1] > shareRowY + Math.round(36f * unit)
                 && w >= screenW * 0.72f
                 && h >= Math.round(36f * unit) && h <= Math.round(88f * unit)
                 && (g.isClickable() || findRowLabel(g, 0) != null)) {
-            // Make sure it's not a multi-row container (has no tall child rows inside)
             boolean hasChildRow = false;
             for (int i = 0; i < g.getChildCount(); i++) {
                 View c = g.getChildAt(i);
-                if (c instanceof ViewGroup && !(c instanceof M3SheetRowOverlay) && c.getVisibility() == View.VISIBLE
-                        && c.getWidth() >= screenW * 0.70f && c.getHeight() >= Math.round(40f * unit)) {
+                if (c instanceof ViewGroup && c.getVisibility() == View.VISIBLE
+                        && c.getWidth() >= screenW * 0.70f && c.getHeight() >= Math.round(36f * unit)) {
                     hasChildRow = true;
                     break;
                 }
@@ -825,7 +804,7 @@ public final class TikTokSettingsM3 {
     }
 
     private static boolean containsInteractiveControl(View v, float unit, int depth) {
-        if (v == null || depth > 5 || v instanceof M3SheetRowOverlay) return false;
+        if (v == null || depth > 5) return false;
         if (isSwitchControl(v, unit)) return true;
         if (v instanceof TextView) {
             CharSequence cs = ((TextView) v).getText();
@@ -846,7 +825,7 @@ public final class TikTokSettingsM3 {
     }
 
     private static TextView findRowLabel(View v, int depth) {
-        if (v == null || depth > 8 || v instanceof M3SheetRowOverlay) return null;
+        if (v == null || depth > 8) return null;
         if (v instanceof TextView) {
             CharSequence cs = ((TextView) v).getText();
             if (cs != null && cs.toString().trim().length() >= 3) return (TextView) v;
@@ -863,7 +842,7 @@ public final class TikTokSettingsM3 {
     }
 
     private static ImageView findRowIcon(View v, float unit, int depth) {
-        if (v == null || depth > 8 || v instanceof M3SheetRowOverlay) return null;
+        if (v == null || depth > 8) return null;
         if (v instanceof ImageView) {
             int w = v.getWidth(), h = v.getHeight();
             if (w >= Math.round(14f * unit) && w <= Math.round(40f * unit) && h >= Math.round(14f * unit)) {

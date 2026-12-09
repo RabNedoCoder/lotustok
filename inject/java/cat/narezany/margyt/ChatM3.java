@@ -477,16 +477,25 @@ public final class ChatM3 {
             final View name = who.findViewById(id(chat, "yyi"));
             if (avatar != null) {
                 size(avatar, dp(unit, 46f), dp(unit, 46f));
-                View photo = avatar instanceof ViewGroup && ((ViewGroup) avatar).getChildCount() > 0
-                        ? ((ViewGroup) avatar).getChildAt(0) : null;
+                View photo = findAvatarPhoto(avatar, 0);
+                if (photo == null && avatar instanceof ViewGroup && ((ViewGroup) avatar).getChildCount() > 0) {
+                    photo = ((ViewGroup) avatar).getChildAt(0);
+                }
                 if (photo != null) {
+                    if (photo.getVisibility() != View.VISIBLE) photo.setVisibility(View.VISIBLE);
                     size(photo, dp(unit, 46f), dp(unit, 46f));
                     ProfileM3.avatarShape(photo);
                 }
                 if (avatar instanceof ViewGroup) {
                     ViewGroup parts = (ViewGroup) avatar;
                     for (int i = 0; i < parts.getChildCount(); i++) {
-                        if (parts.getChildAt(i) != photo) gone(parts.getChildAt(i));
+                        View part = parts.getChildAt(i);
+                        if (part == photo || isAncestorOf(part, photo)) {
+                            if (part.getVisibility() != View.VISIBLE) part.setVisibility(View.VISIBLE);
+                            size(part, dp(unit, 46f), dp(unit, 46f));
+                        } else {
+                            gone(part);
+                        }
                     }
                 }
                 if (avatar.getTag(DONE) == null) {
@@ -567,6 +576,36 @@ public final class ChatM3 {
                 second.setBackground(pressed(r.onSecondary, fill(r.secondary, corners(unit, 8f, 28f, 28f, 8f))));
             }
         }
+    }
+
+    private static View findAvatarPhoto(View v, int depth) {
+        if (v == null || depth > 4) return null;
+        if (v instanceof ImageView) {
+            String cn = v.getClass().getName().toLowerCase(java.util.Locale.ROOT);
+            if (!cn.contains("ring") && !cn.contains("badge") && !cn.contains("dot") && !cn.contains("status")) {
+                if (((ImageView) v).getDrawable() != null || cn.contains("avatar") || cn.contains("drawee") || cn.contains("smartimage")) {
+                    return v;
+                }
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View hit = findAvatarPhoto(g.getChildAt(i), depth + 1);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isAncestorOf(View ancestor, View target) {
+        if (ancestor == null || target == null) return false;
+        android.view.ViewParent p = target.getParent();
+        while (p instanceof View) {
+            if (p == ancestor) return true;
+            p = p.getParent();
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------ an empty chat
@@ -884,24 +923,28 @@ public final class ChatM3 {
             }
         }
 
-        // the right action button (`lfm`): clean tonal circle when idle (stickers/mic), primary pill when sending text
+        // `lfm` is the sticker/emoji button (NOT the send button): keep it 40dp tonal/transparent so it never overflows or turns peach
         if (mic != null && field != null) {
-            {
-                size(mic, dp(unit, 48f), dp(unit, 48f));
-                margins(mic, dp(unit, 8f), 0, 0, 0);
-                EditText typed = edit instanceof ViewGroup && ((ViewGroup) edit).getChildCount() > 0
-                        && ((ViewGroup) edit).getChildAt(0) instanceof EditText ? (EditText) ((ViewGroup) edit).getChildAt(0) : null;
-                boolean hasText = typed != null && typed.getText().length() > 0;
-                int btnBg = hasText ? r.primary : r.high;
-                int btnInk = hasText ? r.onPrimary : r.ink;
-                dress(mic, btnBg ^ (hasText ? 17 : 19), pressed(btnInk, fill(btnBg, corners(unit, 24f, 24f, 24f, 24f))));
-                for (View one : new View[]{find(mic, "cvv")}) {
-                    if (one != null) size(one, dp(unit, 48f), dp(unit, 48f));
-                }
+            EditText typed = edit instanceof ViewGroup && ((ViewGroup) edit).getChildCount() > 0
+                    && ((ViewGroup) edit).getChildAt(0) instanceof EditText ? (EditText) ((ViewGroup) edit).getChildAt(0) : null;
+            boolean hasText = typed != null && typed.getText().length() > 0;
+            int btnSide = dp(unit, 40f);
+            size(mic, btnSide, btnSide);
+            margins(mic, dp(unit, 6f), 0, dp(unit, 4f), 0);
+            int btnBg = hasText ? android.graphics.Color.TRANSPARENT : r.high;
+            int btnInk = hasText ? r.variant : r.ink;
+            Drawable micLook = hasText
+                    ? pressed(btnInk, new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+                    : pressed(btnInk, fill(btnBg, corners(unit, 20f, 20f, 20f, 20f)));
+            dress(mic, btnBg ^ (hasText ? 17 : 19), micLook);
+            for (View one : new View[]{find(mic, "cvv")}) {
+                if (one != null) size(one, btnSide, btnSide);
+            }
+            if (mic instanceof ViewGroup) {
                 for (int i = 0; i < ((ViewGroup) mic).getChildCount(); i++) {
                     View part = ((ViewGroup) mic).getChildAt(i);
-                    size(part, dp(unit, 48f), dp(unit, 48f));
-                    tintAll(part, btnInk, unit);
+                    size(part, btnSide, btnSide);
+                    tintAllSized(part, btnInk, btnSide, dp(unit, 10f));
                 }
             }
         }
@@ -936,6 +979,20 @@ public final class ChatM3 {
                 }
             }
             if (child instanceof ViewGroup) shrink((ViewGroup) child, size, depth + 1, skip);
+        }
+    }
+
+    private static void tintAllSized(View view, int colour, int sidePx, int padPx) {
+        if (view instanceof ImageView) {
+            size(view, sidePx, sidePx);
+            pad(view, padPx, padPx, padPx, padPx);
+            tint(view, colour);
+        } else if (view instanceof ViewGroup || view.getClass().getSimpleName().length() > 0) {
+            size(view, sidePx, sidePx);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) view;
+            for (int i = 0; i < g.getChildCount(); i++) tintAllSized(g.getChildAt(i), colour, sidePx, padPx);
         }
     }
 
@@ -1237,17 +1294,21 @@ public final class ChatM3 {
         chat.getLocationOnScreen(chatLoc);
         int rightThreshold = chatLoc[0] + Math.round(chatW * 0.78f);
 
+        View stickerBtn = zone.findViewById(id(chat, "lfm"));
         View[] best = new View[1];
         int[] bestRight = new int[] {Integer.MIN_VALUE};
-        findRightmostSend(zone, unit, rightThreshold, 0, best, bestRight);
+        findRightmostSend(zone, stickerBtn, unit, rightThreshold, 0, best, bestRight);
         View sendBtn = best[0];
         if (sendBtn == null) return;
 
+        int sendSide = dp(unit, 38f);
+        size(sendBtn, sendSide, sendSide);
+        margins(sendBtn, dp(unit, 4f), 0, dp(unit, 5f), 0);
         int key = r.primary ^ (r.onPrimary * 31) ^ (FrutigerAero.isEnabled() ? 7 : 0);
         if (!Integer.valueOf(key).equals(sendBtn.getTag(SEND_TAG))) {
             sendBtn.setTag(SEND_TAG, Integer.valueOf(key));
             sendBtn.setBackgroundTintList(null);
-            sendBtn.setBackground(fill(r.primary, corners(unit, 24f, 24f, 24f, 24f)));
+            sendBtn.setBackground(fill(r.primary, corners(unit, 19f, 19f, 19f, 19f)));
         }
         tintSendGlyphs(sendBtn, r.onPrimary, 0);
     }
@@ -1265,9 +1326,9 @@ public final class ChatM3 {
         return null;
     }
 
-    private static void findRightmostSend(View v, float unit, int rightThreshold, int depth,
+    private static void findRightmostSend(View v, View skipSticker, float unit, int rightThreshold, int depth,
                                           View[] best, int[] bestRight) {
-        if (v == null || depth > 6 || v.getVisibility() != View.VISIBLE) return;
+        if (v == null || v == skipSticker || depth > 6 || v.getVisibility() != View.VISIBLE) return;
         int w = v.getWidth(), h = v.getHeight();
         if (w >= dp(unit, 30f) && w <= dp(unit, 56f) && Math.abs(w - h) <= dp(unit, 8f)) {
             int[] loc = new int[2];
@@ -1284,7 +1345,7 @@ public final class ChatM3 {
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) {
-                findRightmostSend(g.getChildAt(i), unit, rightThreshold, depth + 1, best, bestRight);
+                findRightmostSend(g.getChildAt(i), skipSticker, unit, rightThreshold, depth + 1, best, bestRight);
             }
         }
     }
