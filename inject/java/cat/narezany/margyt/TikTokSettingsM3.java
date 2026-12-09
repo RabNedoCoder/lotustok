@@ -145,6 +145,9 @@ public final class TikTokSettingsM3 {
                 || lower.contains("inbox") || lower.contains("notice")
                 || lower.contains("notificationdetail") || lower.contains("notificationactivity")
                 || lower.contains("musnewnotification") || lower.contains("bulletin")
+                || lower.contains("newactivity") || lower.contains("activitylist")
+                || lower.contains("notification") || lower.contains("follower")
+                || lower.contains("following") || lower.contains("fans")
                 || lower.contains("detailactivity") || lower.contains("feedactivity")
                 || lower.contains("userprofile") || lower.contains("searchactivity")
                 || lower.contains("story") || lower.contains("publish") || lower.contains("gallery")
@@ -271,6 +274,13 @@ public final class TikTokSettingsM3 {
             if (activity.getWindow() != null && !FrutigerAero.isEnabled()) {
                 activity.getWindow().setStatusBarColor(r.ground);
                 activity.getWindow().setNavigationBarColor(r.ground);
+                View decor = activity.getWindow().getDecorView();
+                if (decor != null) {
+                    Drawable dbg = decor.getBackground();
+                    if (!(dbg instanceof ColorDrawable) || ((ColorDrawable) dbg).getColor() != r.ground) {
+                        activity.getWindow().setBackgroundDrawable(new ColorDrawable(r.ground));
+                    }
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -290,17 +300,34 @@ public final class TikTokSettingsM3 {
     }
 
     private static boolean looksLikeSettingsScreen(ViewGroup root, float unit) {
-        int[] stats = new int[4]; // [0]=switches, [1]=settingsRows, [2]=largeAvatarOrMedia, [3]=editOrSurface
+        int[] stats = new int[5]; // [0]=switches, [1]=settingsRows, [2]=largeAvatarOrMedia, [3]=editOrSurface, [4]=feedSignals
         scanSettingsScreenSignals(root, unit, 0, stats);
-        if (stats[3] >= 1) return false;
+        if (stats[3] >= 1 || stats[4] >= 1) return false;
         if (stats[0] >= 1) return stats[2] < 4;
         if (stats[2] >= 2) return false;
-        return stats[1] >= 2;
+        return stats[1] >= 1 && (stats[1] >= 2 || stats[2] == 0);
+    }
+
+    private static boolean isFeedSignalText(String lower) {
+        return lower.equals("подписаться")
+                || lower.equals("вы подписаны")
+                || lower.equals("добавить в ответ")
+                || lower.equals("рекомендуемые аккаунты")
+                || lower.equals("новые подписчики")
+                || lower.equals("ваши вероятные знакомые")
+                || lower.contains("понравился ваш")
+                || lower.contains("понравилось ваше")
+                || lower.equals("follow")
+                || lower.equals("following")
+                || lower.equals("follow back")
+                || lower.equals("suggested accounts")
+                || lower.equals("new followers")
+                || lower.contains("liked your");
     }
 
     private static void scanSettingsScreenSignals(View v, float unit, int depth, int[] stats) {
         if (v == null || depth > 18 || v.getVisibility() != View.VISIBLE) return;
-        if (stats[2] >= 4 || stats[3] >= 1) return;
+        if (stats[2] >= 4 || stats[3] >= 1 || stats[4] >= 1) return;
         if (v instanceof android.view.SurfaceView || v instanceof android.view.TextureView) {
             stats[3]++;
             return;
@@ -309,10 +336,23 @@ public final class TikTokSettingsM3 {
             stats[0]++;
             return;
         }
+        if (v instanceof TextView) {
+            CharSequence cs = ((TextView) v).getText();
+            if (cs != null) {
+                String lower = cs.toString().trim().toLowerCase(Locale.ROOT);
+                if (!lower.isEmpty() && lower.length() <= 48 && isFeedSignalText(lower)) {
+                    stats[4]++;
+                    return;
+                }
+            }
+        }
         if (v instanceof ImageView) {
             int w = v.getWidth(), h = v.getHeight();
-            // Large circular/square avatar or video thumbnail (>= 44dp) -> feed / inbox / activity / profile list
-            if (w >= Math.round(44f * unit) && h >= Math.round(44f * unit)) {
+            String cn = v.getClass().getName().toLowerCase(Locale.ROOT);
+            boolean isAvatarView = cn.contains("avatar") || cn.contains("drawee")
+                    || cn.contains("smartimage") || cn.contains("fresco") || cn.contains("photo");
+            int minAvatarPx = Math.round((isAvatarView ? 36f : 44f) * unit);
+            if (w >= minAvatarPx && h >= minAvatarPx) {
                 stats[2]++;
             }
             return;
@@ -1270,8 +1310,12 @@ public final class TikTokSettingsM3 {
                     if (shouldRecolor) {
                         g.setTag(ROW_TAG, cardSig);
                         g.setBackgroundTintList(null);
-                        if (ancestorIsCard) {
-                            // Already inside a styled Monet rounded card -> make row transparent so parent's 20dp corners show cleanly
+                        boolean isSheetTitleOnly = !g.isClickable()
+                                && findRowIcon(g, unit, 0) == null
+                                && !containsInteractiveControl(g, unit, 0)
+                                && !hasCheckableInside(g, 0)
+                                && h <= Math.round(72f * unit);
+                        if (ancestorIsCard || isSheetTitleOnly) {
                             g.setBackgroundColor(Color.TRANSPARENT);
                         } else {
                             g.setBackground(new SheetCardDrawable(r.container, 20f * unit, cardSig));
@@ -1408,6 +1452,32 @@ public final class TikTokSettingsM3 {
             tintHeaderTexts(group, r.primary, 0);
         }
         int[] styledKinds = styleListContainerIfApplicable(group, r, unit, false);
+        if (styledKinds == null && depth >= 2 && !FrutigerAero.isEnabled() && group.getTag(ROW_TAG) == null
+                && !isInsideNavBar(group, unit)) {
+            int screenW = group.getResources().getDisplayMetrics().widthPixels;
+            int screenH = group.getResources().getDisplayMetrics().heightPixels;
+            int gw = group.getWidth(), gh = group.getHeight();
+            if (gw >= screenW * 0.78f && gw < screenW * 0.99f && gh >= Math.round(56f * unit) && gh < screenH * 0.78f) {
+                recolorCardViewIfNeeded(group, r.container);
+                Drawable gbg = group.getBackground();
+                if (gbg != null && !(gbg instanceof SheetCardDrawable) && !(gbg instanceof ModularRowDrawable)
+                        && !(gbg instanceof RippleDrawable)) {
+                    boolean isTransparent = gbg instanceof ColorDrawable
+                            && Color.alpha(((ColorDrawable) gbg).getColor()) == 0;
+                    boolean isNeutralColor = !(gbg instanceof ColorDrawable)
+                            || isNeutralSurface(((ColorDrawable) gbg).getColor());
+                    if (!isTransparent && isNeutralColor) {
+                        int cardSig = r.container ^ 0x33A1;
+                        group.setBackgroundTintList(null);
+                        group.setBackground(new SheetCardDrawable(r.container, 22f * unit, cardSig));
+                    }
+                }
+            }
+        }
+
+        if (styledKinds == null && depth >= 2 && !FrutigerAero.isEnabled() && !isInsideNavBar(group, unit)) {
+            styleFilterChipStripIfApplicable(group, r, unit);
+        }
 
         int count = group.getChildCount();
         for (int i = 0; i < count; i++) {
@@ -1417,9 +1487,52 @@ public final class TikTokSettingsM3 {
             if (styledKinds != null && i < styledKinds.length && styledKinds[i] != 0) continue;
             if (isSwitchControl(child, unit)) {
                 styleSwitch(child, r, unit);
+            } else if (child instanceof TextView && group.getTag(ROW_TAG) == null
+                    && isStandaloneSectionHeader((TextView) child, unit)) {
+                ((TextView) child).setTextColor(r.primary);
             } else if (child instanceof ViewGroup) {
                 styleSettingsTree((ViewGroup) child, r, depth + 1);
             }
+        }
+    }
+
+    private static void styleFilterChipStripIfApplicable(ViewGroup group, ProfileM3.Roles r, float unit) {
+        int count = group.getChildCount();
+        if (count < 2) return;
+        boolean isHorizLinear = group instanceof LinearLayout
+                && ((LinearLayout) group).getOrientation() == LinearLayout.HORIZONTAL;
+        boolean isRecycler = isRecyclerView(group);
+        if (!isHorizLinear && !isRecycler) return;
+        int screenW = group.getResources().getDisplayMetrics().widthPixels;
+        int minH = Math.round(24f * unit), maxH = Math.round(48f * unit);
+        int minW = Math.round(36f * unit), maxW = Math.round(screenW * 0.65f);
+        List<View> chips = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            View c = group.getChildAt(i);
+            if (c.getVisibility() != View.VISIBLE) continue;
+            int cw = c.getWidth(), ch = c.getHeight();
+            if (ch < minH || ch > maxH || cw < minW || cw > maxW) continue;
+            if (c.getBackground() == null && !(c instanceof TextView)) continue;
+            String txt = firstLabelText(c, 0);
+            if (txt.isEmpty() || txt.length() > 28) continue;
+            chips.add(c);
+        }
+        if (chips.size() < 2) return;
+        for (View chip : chips) {
+            boolean sel = chip.isSelected();
+            int fill = sel ? r.secondary : r.high;
+            int ink = sel ? r.onSecondary : r.ink;
+            int sig = fill ^ (ink << 1) ^ 0x4C1A;
+            Object prev = chip.getTag(ROW_TAG);
+            if (!(prev instanceof Integer) || ((Integer) prev) != sig) {
+                chip.setTag(ROW_TAG, sig);
+                GradientDrawable gd = new GradientDrawable();
+                gd.setColor(fill);
+                gd.setCornerRadius(12f * unit);
+                chip.setBackgroundTintList(null);
+                chip.setBackground(gd);
+            }
+            tintHeaderTexts(chip, ink, 0);
         }
     }
 
@@ -1475,7 +1588,25 @@ public final class TikTokSettingsM3 {
         boolean isRecycler = isRecyclerView(group);
         boolean isLinear = group instanceof android.widget.LinearLayout
                 && ((android.widget.LinearLayout) group).getOrientation() == android.widget.LinearLayout.VERTICAL;
-        if (!isRecycler && !isLinear) return null;
+        boolean isVerticalStack = false;
+        if (!isRecycler && !isLinear && count >= 2 && !isInsideNavBar(group, unit)) {
+            int prevBottom = Integer.MIN_VALUE;
+            int stackedCount = 0;
+            int tol = Math.round(4f * unit);
+            boolean overlaps = false;
+            for (int i = 0; i < count; i++) {
+                View c = group.getChildAt(i);
+                if (c.getVisibility() != View.VISIBLE || c.getHeight() <= 0) continue;
+                if (c.getTop() < prevBottom - tol) {
+                    overlaps = true;
+                    break;
+                }
+                prevBottom = c.getBottom();
+                stackedCount++;
+            }
+            isVerticalStack = !overlaps && stackedCount >= 2;
+        }
+        if (!isRecycler && !isLinear && !isVerticalStack) return null;
 
         int rowCount = 0;
         int[] kind = new int[count]; // 0=other, 1=row, 2=header, 3=divider
@@ -1485,8 +1616,9 @@ public final class TikTokSettingsM3 {
             if (child.getTag(SettingsRow.TAG) != null) continue;
             int h = child.getHeight();
             int w = child.getWidth();
-            if (h > 0 && h <= Math.round(12f * unit) && w > Math.round(100f * unit)
-                    && (!(child instanceof ViewGroup) || ((ViewGroup) child).getChildCount() == 0)) {
+            if (h > 0 && h <= Math.round(18f * unit) && w > Math.round(100f * unit)
+                    && firstLabelText(child, 0).isEmpty()
+                    && (!(child instanceof ViewGroup) || (findLeadingIcon((ViewGroup) child, unit, 0) == null && !hasSwitchInside((ViewGroup) child, unit, 0)))) {
                 kind[i] = 3;
             } else if (isMenuRowItem(child, unit, inDrawer)) {
                 kind[i] = 1;
@@ -1504,6 +1636,7 @@ public final class TikTokSettingsM3 {
 
         // Clear flat rounded card background on the section container (and wrapper parents) so modular rows don't sit inside a second card frame
         if (!inDrawer && !FrutigerAero.isEnabled()) {
+            recolorCardViewIfNeeded(group, Color.TRANSPARENT);
             Drawable gbg = group.getBackground();
             if (gbg != null && !(gbg instanceof ModularRowDrawable) && !(gbg instanceof RippleDrawable)) {
                 group.setBackgroundTintList(null);
@@ -1511,12 +1644,14 @@ public final class TikTokSettingsM3 {
             }
             Object pObj = group.getParent();
             int screenH = group.getResources().getDisplayMetrics().heightPixels;
-            for (int up = 0; up < 2 && pObj instanceof ViewGroup; up++) {
+            for (int up = 0; up < 4 && pObj instanceof ViewGroup; up++) {
                 ViewGroup pg = (ViewGroup) pObj;
-                if (pg.getChildCount() <= 2 && pg.getBackground() != null
-                        && !(pg.getBackground() instanceof ModularRowDrawable)
-                        && !(pg.getBackground() instanceof RippleDrawable)
-                        && pg.getHeight() > 0 && pg.getHeight() < screenH * 0.88f) {
+                if (pg.getId() == android.R.id.content || isInsideNavBar(pg, unit)) break;
+                recolorCardViewIfNeeded(pg, Color.TRANSPARENT);
+                Drawable pbg = pg.getBackground();
+                if (pbg != null && !(pbg instanceof ModularRowDrawable) && !(pbg instanceof RippleDrawable)
+                        && !(pbg instanceof ColorDrawable)
+                        && pg.getHeight() > 0 && pg.getHeight() < screenH * 0.92f) {
                     pg.setBackgroundTintList(null);
                     pg.setBackgroundColor(Color.TRANSPARENT);
                 }
@@ -1528,7 +1663,7 @@ public final class TikTokSettingsM3 {
             View child = group.getChildAt(i);
             if (child.getVisibility() != View.VISIBLE) continue;
             if (kind[i] == 3) {
-                child.setBackgroundColor(Color.TRANSPARENT);
+                clearDividerTree(child, 0);
                 continue;
             }
             if (kind[i] == 2) {
@@ -1644,7 +1779,74 @@ public final class TikTokSettingsM3 {
         }
     }
 
+    private static void clearDividerTree(View v, int depth) {
+        if (v == null || depth > 2) return;
+        v.setBackgroundTintList(null);
+        v.setBackgroundColor(Color.TRANSPARENT);
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                clearDividerTree(g.getChildAt(i), depth + 1);
+            }
+        }
+    }
+
+    private static boolean hasCheckableInside(View v, int depth) {
+        if (v == null || depth > 4) return false;
+        if (v instanceof Checkable) return true;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (hasCheckableInside(g.getChildAt(i), depth + 1)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isInsideNavBar(View view, float unit) {
+        if (view == null) return false;
+        View cur = view;
+        for (int hops = 0; hops < 6 && cur != null; hops++) {
+            String cn = cur.getClass().getName().toLowerCase(Locale.US);
+            if (cn.contains("toolbar") || cn.contains("navbar") || cn.contains("actionbar")
+                    || cn.contains("titlebar") || cn.contains("tuxnav")) {
+                return true;
+            }
+            Object p = cur.getParent();
+            cur = p instanceof View ? (View) p : null;
+        }
+        int[] loc = new int[2];
+        view.getLocationOnScreen(loc);
+        int topGuard = Math.round(88f * unit);
+        return loc[1] < topGuard;
+    }
+
+    private static boolean isStandaloneSectionHeader(TextView tv, float unit) {
+        if (tv == null || isInsideNavBar(tv, unit)) return false;
+        int h = tv.getHeight();
+        if (h <= 0 || h > Math.round(56f * unit)) return false;
+        CharSequence cs = tv.getText();
+        if (cs == null) return false;
+        String s = cs.toString().trim();
+        if (s.isEmpty() || s.length() > 40) return false;
+        float sp = tv.getTextSize() / tv.getResources().getDisplayMetrics().scaledDensity;
+        if (sp < 11f || sp > 16.5f) return false;
+        int screenW = tv.getResources().getDisplayMetrics().widthPixels;
+        int[] loc = new int[2];
+        tv.getLocationOnScreen(loc);
+        if (loc[0] > screenW * 0.25f) return false;
+        // Must not be inside a styled card or clickable row
+        android.view.ViewParent p = tv.getParent();
+        for (int hops = 0; hops < 4 && p instanceof View; hops++) {
+            View pv = (View) p;
+            if (pv.getTag(ROW_TAG) != null || pv.getBackground() instanceof SheetCardDrawable) return false;
+            p = pv.getParent();
+        }
+        return true;
+    }
+
     private static boolean isSectionHeaderItem(View view, float unit) {
+        if (isInsideNavBar(view, unit)) return false;
         int h = view.getHeight();
         if (h <= 0 || h > Math.round(60f * unit)) return false;
         if (view instanceof TextView) {
@@ -1673,7 +1875,7 @@ public final class TikTokSettingsM3 {
     }
 
     private static String firstLabelText(View view, int depth) {
-        if (view == null || depth > 4 || view.getVisibility() != View.VISIBLE) return "";
+        if (view == null || depth > 6 || view.getVisibility() != View.VISIBLE) return "";
         if (view instanceof TextView) {
             CharSequence cs = ((TextView) view).getText();
             if (cs != null) {
@@ -1693,7 +1895,7 @@ public final class TikTokSettingsM3 {
     }
 
     private static boolean hasSwitchInside(ViewGroup g, float unit, int depth) {
-        if (depth > 4) return false;
+        if (depth > 6) return false;
         for (int i = 0; i < g.getChildCount(); i++) {
             View c = g.getChildAt(i);
             if (c.getVisibility() != View.VISIBLE) continue;
@@ -1722,15 +1924,19 @@ public final class TikTokSettingsM3 {
      */
     private static boolean isSwitchControl(View v, float unit) {
         if (!(v instanceof Checkable)) return false;
-        String name = v.getClass().getSimpleName().toLowerCase(Locale.US);
-        if (name.contains("radio") || name.contains("checkbox")) return false;
-        if (name.contains("switch") || name.contains("toggle")) return true;
+        if (v instanceof android.widget.RadioButton || v instanceof android.widget.CheckBox) return false;
+        if (v instanceof android.widget.Switch) return true;
+        for (Class<?> c = v.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            String n = c.getSimpleName().toLowerCase(Locale.US);
+            if (n.contains("radio") || n.contains("checkbox")) return false;
+            if (n.contains("switch") || n.contains("toggle")) return true;
+        }
         int w = v.getWidth();
         int h = v.getHeight();
         if (w <= 0 || h <= 0) return false;
         return w >= Math.round(36f * unit) && w <= Math.round(80f * unit)
-                && h >= Math.round(18f * unit) && h <= Math.round(48f * unit)
-                && w >= h * 1.28f;
+                && h >= Math.round(18f * unit) && h <= Math.round(52f * unit)
+                && w >= h * 1.10f;
     }
 
     private static void styleModularRow(View row, ProfileM3.Roles r, boolean first, boolean last, float unit) {
@@ -1741,16 +1947,19 @@ public final class TikTokSettingsM3 {
 
         int sig = (r.container ^ (r.ink * 7) ^ (first ? 1 : 0) ^ (last ? 2 : 0) ^ (FrutigerAero.isEnabled() ? 4 : 0));
         Object prevTag = row.getTag(ROW_TAG);
-        if (!(prevTag instanceof Integer) || ((Integer) prevTag) != sig) {
+        boolean needsBg = !(prevTag instanceof Integer) || ((Integer) prevTag) != sig
+                || !(row.getBackground() instanceof ClippedModularRipple);
+        if (needsBg) {
             row.setTag(ROW_TAG, sig);
             ModularRowDrawable content = new ModularRowDrawable(r.container, topR, botR, hInset, vInset);
             ModularRowDrawable mask = new ModularRowDrawable(0xFFFFFFFF, topR, botR, hInset, vInset);
             int rippleCol = (r.primary & 0x00FFFFFF) | 0x36000000;
             row.setBackgroundTintList(null);
             row.setBackground(new ClippedModularRipple(ColorStateList.valueOf(rippleCol), content, mask));
-            if (Build.VERSION.SDK_INT >= 23 && !(row.getForeground() instanceof M3SwitchOverlayDrawable)) {
-                row.setForeground(null);
-            }
+        }
+        if (Build.VERSION.SDK_INT >= 23 && row.getForeground() != null
+                && !(row.getForeground() instanceof M3SwitchOverlayDrawable)) {
+            row.setForeground(null);
         }
         if (row instanceof ViewGroup) {
             ViewGroup rg = (ViewGroup) row;
@@ -1775,7 +1984,7 @@ public final class TikTokSettingsM3 {
     }
 
     private static void clearInnerRowPressHighlights(ViewGroup parent, int rowWidth, int depth) {
-        if (parent == null || depth > 3) return;
+        if (parent == null || depth > 5) return;
         for (int i = 0; i < parent.getChildCount(); i++) {
             View inner = parent.getChildAt(i);
             if (inner instanceof ImageView || inner instanceof TextView || inner instanceof Checkable) {
@@ -2003,7 +2212,7 @@ public final class TikTokSettingsM3 {
     }
 
     private static View findLeadingIconAt(ViewGroup g, float unit, int maxScreenX, int depth) {
-        if (depth > 4) return null;
+        if (depth > 6) return null;
         int maxSize = Math.round(46f * unit);
         int minSize = Math.round(14f * unit);
         for (int i = 0; i < g.getChildCount(); i++) {
@@ -2348,7 +2557,7 @@ public final class TikTokSettingsM3 {
         try {
             initComposeHooks();
             if (composePaddingM == null) return baseMod;
-            return composePaddingM.invoke(null, baseMod, 0f, 1.5f, 0f, 1.5f, 5);
+            return composePaddingM.invoke(null, baseMod, 0f, 2f, 0f, 2f, 5);
         } catch (Throwable ignored) {
             return baseMod;
         }

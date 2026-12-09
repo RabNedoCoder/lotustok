@@ -1421,7 +1421,7 @@ final class Md3 {
                     int chosen = chosenIn(strip);
                     if (chosen != feedChosen) {
                         feedChosen = chosen;
-                        pills(strip, part(TABS), 1f, 9f, CHOSEN_OVER_VIDEO);
+                        pills(strip, part(TABS), 2f, 9f, CHOSEN_OVER_VIDEO);
                     }
                     // TikTok gives the line its colour back when the feed under it changes
                     underline(strip, false);
@@ -1576,15 +1576,18 @@ final class Md3 {
                 return;
             }
             float unit = row.getResources().getDisplayMetrics().density;
+            window.setHorizontalFadingEdgeEnabled(false);
+            window.setFadingEdgeLength(0);
+            if (inner != null) {
+                inner.setHorizontalFadingEdgeEnabled(false);
+                inner.setFadingEdgeLength(0);
+            }
+            strip.setHorizontalFadingEdgeEnabled(false);
+            strip.setFadingEdgeLength(0);
             Shape capsule = wear(window, PILL);
             capsule.top = capsule.bottom = 5f * unit;
             capsule.left = capsule.right = 0f;
             capsule.dress(window, OVER_VIDEO);
-            int hPad = Math.round(4f * unit);
-            if (window.getPaddingLeft() < hPad || window.getPaddingRight() < hPad) {
-                window.setPadding(Math.max(window.getPaddingLeft(), hPad), window.getPaddingTop(),
-                        Math.max(window.getPaddingRight(), hPad), window.getPaddingBottom());
-            }
             if (feedTabs.get() != strip) {
                 feedTabs = new WeakReference<ViewGroup>(strip);
                 feedChosen = -2;

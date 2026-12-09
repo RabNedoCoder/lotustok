@@ -485,6 +485,25 @@ public final class ChatM3 {
                     } else if (ilp instanceof LinearLayout.LayoutParams) {
                         ((LinearLayout.LayoutParams) ilp).gravity = Gravity.CENTER;
                         icon.setLayoutParams(ilp);
+                    } else if (ilp instanceof android.widget.RelativeLayout.LayoutParams) {
+                        android.widget.RelativeLayout.LayoutParams rlp = (android.widget.RelativeLayout.LayoutParams) ilp;
+                        rlp.removeRule(android.widget.RelativeLayout.ALIGN_PARENT_START);
+                        rlp.removeRule(android.widget.RelativeLayout.ALIGN_PARENT_LEFT);
+                        rlp.addRule(android.widget.RelativeLayout.CENTER_IN_PARENT);
+                        icon.setLayoutParams(rlp);
+                    }
+                    if (back.getWidth() > 0 && icon.getWidth() > 0) {
+                        int[] bLoc = new int[2], iLoc = new int[2];
+                        back.getLocationOnScreen(bLoc);
+                        icon.getLocationOnScreen(iLoc);
+                        float dx = (bLoc[0] + back.getWidth() / 2f) - (iLoc[0] + icon.getWidth() / 2f);
+                        float dy = (bLoc[1] + back.getHeight() / 2f) - (iLoc[1] + icon.getHeight() / 2f);
+                        if (Math.abs(dx) > 1f && Math.abs(dx) < back.getWidth() * 0.45f) {
+                            icon.setTranslationX(icon.getTranslationX() + dx);
+                        }
+                        if (Math.abs(dy) > 1f && Math.abs(dy) < back.getHeight() * 0.45f) {
+                            icon.setTranslationY(icon.getTranslationY() + dy);
+                        }
                     }
                     tint(icon, r.ink);
                 }
@@ -1338,15 +1357,16 @@ public final class ChatM3 {
         View sendBtn = best[0];
         if (sendBtn == null) return;
 
-        int sendSide = dp(unit, 38f);
+        int sendSide = dp(unit, 36f);
         size(sendBtn, sendSide, sendSide);
-        margins(sendBtn, dp(unit, 2f), 0, dp(unit, 5f), 0);
+        margins(sendBtn, dp(unit, 4f), 0, dp(unit, 6f), 0);
+        pad(sendBtn, dp(unit, 8f), dp(unit, 8f), dp(unit, 8f), dp(unit, 8f));
         centerVertically(sendBtn);
         int key = r.primary ^ (r.onPrimary * 31) ^ (FrutigerAero.isEnabled() ? 7 : 0);
         if (!Integer.valueOf(key).equals(sendBtn.getTag(SEND_TAG))) {
             sendBtn.setTag(SEND_TAG, Integer.valueOf(key));
             sendBtn.setBackgroundTintList(null);
-            sendBtn.setBackground(fill(r.primary, corners(unit, 19f, 19f, 19f, 19f)));
+            sendBtn.setBackground(fill(r.primary, corners(unit, 18f, 18f, 18f, 18f)));
         }
         tintSendGlyphs(sendBtn, r.onPrimary, 0);
     }

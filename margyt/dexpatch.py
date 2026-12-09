@@ -1910,6 +1910,22 @@ def rewrite_compose_settings_m3(root: str, dex: Optional[bytes] = None) -> Dict[
             elif align_new in text:
                 patched += 1
 
+            # 5) Hide TikTok's 0.5dp bottom divider line (LX/1Mc0;->Z2:J) inside modular Compose cards
+            div_old = "    if-eqz v20, :cond_705\n\n    .line 33556184\n    .line 33556185\n    const-wide/high16 v4, 0x3fe0000000000000L\n"
+            div_re = re.search(
+                r"    if-eqz v20, :cond_705\n(?:[ \t]*\n|[ \t]*\.line \d+\n)*    const-wide/high16 v4, 0x3fe0000000000000L",
+                text,
+            )
+            if "    goto :cond_705\n" in text:
+                patched += 1
+            elif div_re:
+                text = text.replace(
+                    "    if-eqz v20, :cond_705\n",
+                    "    goto :cond_705\n",
+                    1,
+                )
+                patched += 1
+
             if patched > 0:
                 with open(path, "w", encoding="utf-8") as handle:
                     handle.write(text)
